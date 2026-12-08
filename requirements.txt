@@ -1,0 +1,8 @@
+# Runtime dependencies of the pipeline (collectors, db, run.py).
+# Agent B: add what matching/ and notify/ need below the marked line.
+requests>=2.32,<3
+beautifulsoup4>=4.12,<5
+PyYAML>=6.0,<7
+psycopg[binary]>=3.2,<4
+
+# --- matching / notify (Agent B) ---

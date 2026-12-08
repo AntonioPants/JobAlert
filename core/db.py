@@ -1,0 +1,304 @@
+"""Database access for the job-alert pipeline.
+
+One small class, ``Database``, talks to either
+  * SQLite  (local development; default file ``data/jobs.db``), or
+  * Postgres (production: Neon / Supabase; used by the dashboard).
+
+Choose with the ``DATABASE_URL`` environment variable:
+  DATABASE_URL=sqlite:///data/jobs.db                   (default when unset)
+  DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
+
+Table ``jobs`` = the ``Job`` contract fields plus
+  score, match_reasons, notified_at, status       (shared contract)
+  dedupe_key    normalised "title|company" for cross-source dedupe
+  duplicate_of  id of an earlier job with the same dedupe_key (never notified)
+
+Table ``source_runs`` remembers when each collector last ran, so slow / polite
+sources (SAP, TUM) are not fetched more often than they allow.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import fields
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from core.models import STATUSES, Job, StoredJob, utcnow
+
+log = logging.getLogger(__name__)
+
+DEFAULT_SQLITE_URL = "sqlite:///data/jobs.db"
+
+JOB_FIELDS = [f.name for f in fields(Job)]
+_TIMESTAMP_COLUMNS = {"posted_at", "fetched_at", "notified_at", "last_run_at"}
+
+
+def _schema(dialect: str) -> list[str]:
+    pg = dialect == "postgres"
+    ts = "TIMESTAMPTZ" if pg else "TEXT"            # SQLite: ISO-8601 strings in UTC
+    boolean = "BOOLEAN" if pg else "INTEGER"         # SQLite: 0 / 1
+    real = "DOUBLE PRECISION" if pg else "REAL"
+    json_type = "JSONB" if pg else "TEXT"            # SQLite: JSON text
+    statuses = ", ".join(f"'{s}'" for s in STATUSES)
+    return [
+        f"""
+        CREATE TABLE IF NOT EXISTS jobs (
+            id              TEXT PRIMARY KEY,
+            source          TEXT NOT NULL,
+            source_job_id   TEXT NOT NULL,
+            title           TEXT NOT NULL,
+            company         TEXT NOT NULL,
+            location        TEXT NOT NULL,
+            remote          {boolean},
+            employment_type TEXT,
+            language        TEXT,
+            description     TEXT NOT NULL DEFAULT '',
+            url             TEXT NOT NULL,
+            posted_at       {ts},
+            fetched_at      {ts} NOT NULL,
+            score           {real},
+            match_reasons   {json_type} NOT NULL DEFAULT '[]',
+            notified_at     {ts},
+            status          TEXT NOT NULL DEFAULT 'new' CHECK (status IN ({statuses})),
+            dedupe_key      TEXT NOT NULL,
+            duplicate_of    TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS jobs_dedupe_key_idx ON jobs (dedupe_key)",
+        "CREATE INDEX IF NOT EXISTS jobs_notified_at_idx ON jobs (notified_at)",
+        "CREATE INDEX IF NOT EXISTS jobs_fetched_at_idx ON jobs (fetched_at)",
+        f"""
+        CREATE TABLE IF NOT EXISTS source_runs (
+            source       TEXT PRIMARY KEY,
+            last_run_at  {ts} NOT NULL,
+            last_status  TEXT NOT NULL,
+            last_count   INTEGER NOT NULL DEFAULT 0,
+            last_error   TEXT
+        )
+        """,
+    ]
+
+
+class Database:
+    """Thin wrapper over sqlite3 / psycopg. Every call commits immediately."""
+
+    def __init__(self, url: str | None = None):
+        self.url = url or os.environ.get("DATABASE_URL") or DEFAULT_SQLITE_URL
+        if self.url.startswith(("postgres://", "postgresql://")):
+            self.dialect = "postgres"
+            import psycopg  # imported lazily: not needed for SQLite
+
+            # prepare_threshold=None: works behind PgBouncer / Supabase pooler.
+            self._conn = psycopg.connect(self.url, autocommit=True, prepare_threshold=None)
+        elif self.url.startswith("sqlite://"):
+            self.dialect = "sqlite"
+            path = self.url.removeprefix("sqlite://").removeprefix("/") or ":memory:"
+            if path != ":memory:":
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+            self._conn = sqlite3.connect(path, isolation_level=None)
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute("PRAGMA journal_mode=WAL")
+        else:
+            raise ValueError(
+                "DATABASE_URL must start with sqlite://, postgres:// or postgresql:// "
+                f"(got {self.url.split(':', 1)[0]}://...)"
+            )
+
+    # -- plumbing ----------------------------------------------------------
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def __enter__(self) -> "Database":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _sql(self, sql: str) -> str:
+        """Queries are written with ``?`` placeholders; psycopg wants ``%s``."""
+        return sql.replace("?", "%s") if self.dialect == "postgres" else sql
+
+    def _execute(self, sql: str, params: Sequence[Any] = ()) -> Any:
+        if self.dialect == "postgres":
+            cur = self._conn.cursor()
+            cur.execute(self._sql(sql), params)
+            return cur
+        return self._conn.execute(sql, params)
+
+    def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        cur = self._execute(sql, params)
+        if cur.description is None:
+            return []
+        names = [d[0] for d in cur.description]
+        return [dict(zip(names, row)) for row in cur.fetchall()]
+
+    def _to_db(self, value: Any, column: str) -> Any:
+        if self.dialect == "sqlite":
+            if isinstance(value, datetime):
+                # Fixed width so text comparison == time comparison.
+                return _as_utc(value).isoformat(timespec="microseconds")
+            if isinstance(value, bool):
+                return int(value)
+        elif isinstance(value, datetime):
+            return _as_utc(value)
+        return value
+
+    def _from_db(self, row: dict[str, Any]) -> dict[str, Any]:
+        out = dict(row)
+        for col in _TIMESTAMP_COLUMNS & out.keys():
+            value = out[col]
+            if isinstance(value, str):
+                value = datetime.fromisoformat(value)
+            out[col] = _as_utc(value) if value is not None else None
+        if "remote" in out and out["remote"] is not None:
+            out["remote"] = bool(out["remote"])
+        if "match_reasons" in out:
+            reasons = out["match_reasons"]
+            out["match_reasons"] = json.loads(reasons) if isinstance(reasons, str) else list(reasons or [])
+        return out
+
+    def _json_param(self) -> str:
+        return "CAST(? AS JSONB)" if self.dialect == "postgres" else "?"
+
+    # -- schema ------------------------------------------------------------
+
+    def init_schema(self) -> None:
+        """Create tables and indexes if they do not exist (safe to call every run)."""
+        for statement in _schema(self.dialect):
+            self._execute(statement)
+
+    # -- jobs --------------------------------------------------------------
+
+    def known_ids(self, ids: Iterable[str]) -> set[str]:
+        """Return the subset of ``ids`` already stored."""
+        ids = list(dict.fromkeys(ids))
+        found: set[str] = set()
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" for _ in chunk)
+            for row in self._rows(f"SELECT id FROM jobs WHERE id IN ({marks})", chunk):
+                found.add(row["id"])
+        return found
+
+    def job_exists(self, job_id: str) -> bool:
+        return bool(self.known_ids([job_id]))
+
+    def find_by_dedupe_key(self, dedupe_key: str, exclude_id: str | None = None) -> str | None:
+        """Id of the oldest stored job with this dedupe_key (other than ``exclude_id``)."""
+        rows = self._rows(
+            "SELECT id FROM jobs WHERE dedupe_key = ? AND id <> ? ORDER BY fetched_at, id LIMIT 1",
+            (dedupe_key, exclude_id or ""),
+        )
+        return rows[0]["id"] if rows else None
+
+    def insert_job(self, job: Job, duplicate_of: str | None = None) -> bool:
+        """Insert a job. Returns False (and changes nothing) if its id already exists."""
+        columns = JOB_FIELDS + ["dedupe_key", "duplicate_of"]
+        values = [self._to_db(getattr(job, name), name) for name in JOB_FIELDS]
+        values += [job.dedupe_key, duplicate_of]
+        marks = ",".join("?" for _ in columns)
+        cur = self._execute(
+            f"INSERT INTO jobs ({','.join(columns)}) VALUES ({marks}) ON CONFLICT (id) DO NOTHING",
+            values,
+        )
+        return cur.rowcount == 1
+
+    def get_job(self, job_id: str) -> StoredJob | None:
+        rows = self._rows("SELECT * FROM jobs WHERE id = ?", (job_id,))
+        return _stored_job(self._from_db(rows[0])) if rows else None
+
+    def set_score(self, job_id: str, score: float | None, reasons: list[str]) -> None:
+        self._execute(
+            f"UPDATE jobs SET score = ?, match_reasons = {self._json_param()} WHERE id = ?",
+            (score, json.dumps(list(reasons), ensure_ascii=False), job_id),
+        )
+
+    def set_status(self, job_id: str, status: str) -> None:
+        if status not in STATUSES:
+            raise ValueError(f"status must be one of {STATUSES}, got {status!r}")
+        self._execute("UPDATE jobs SET status = ? WHERE id = ?", (status, job_id))
+
+    def pending_notifications(
+        self, threshold: float, since: datetime, limit: int = 20
+    ) -> list[StoredJob]:
+        """Jobs that should be sent now, best score first.
+
+        A job is pending when it scored >= threshold, was fetched after ``since``,
+        is still ``new``, is not a cross-source duplicate, has never been notified,
+        and no other job with the same dedupe_key has been notified either.
+        """
+        rows = self._rows(
+            """
+            SELECT * FROM jobs j
+            WHERE j.notified_at IS NULL
+              AND j.duplicate_of IS NULL
+              AND j.status = 'new'
+              AND j.score IS NOT NULL AND j.score >= ?
+              AND j.fetched_at >= ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM jobs k
+                  WHERE k.dedupe_key = j.dedupe_key AND k.notified_at IS NOT NULL
+              )
+            ORDER BY j.score DESC, j.fetched_at ASC, j.id ASC
+            LIMIT ?
+            """,
+            (threshold, self._to_db(since, "fetched_at"), int(limit)),
+        )
+        return [_stored_job(self._from_db(r)) for r in rows]
+
+    def mark_notified(self, job_ids: Iterable[str], when: datetime | None = None) -> int:
+        """Set notified_at for jobs not yet notified. Returns how many rows changed."""
+        when_db = self._to_db(when or utcnow(), "notified_at")
+        changed = 0
+        for job_id in dict.fromkeys(job_ids):
+            cur = self._execute(
+                "UPDATE jobs SET notified_at = ? WHERE id = ? AND notified_at IS NULL",
+                (when_db, job_id),
+            )
+            changed += max(cur.rowcount, 0)
+        return changed
+
+    def count_jobs(self) -> int:
+        return int(self._rows("SELECT COUNT(*) AS n FROM jobs")[0]["n"])
+
+    # -- source runs -------------------------------------------------------
+
+    def last_run(self, source: str) -> datetime | None:
+        rows = self._rows("SELECT last_run_at FROM source_runs WHERE source = ?", (source,))
+        return self._from_db(rows[0])["last_run_at"] if rows else None
+
+    def record_run(
+        self, source: str, status: str, count: int = 0, error: str | None = None,
+        when: datetime | None = None,
+    ) -> None:
+        self._execute(
+            """
+            INSERT INTO source_runs (source, last_run_at, last_status, last_count, last_error)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (source) DO UPDATE SET
+                last_run_at = excluded.last_run_at,
+                last_status = excluded.last_status,
+                last_count  = excluded.last_count,
+                last_error  = excluded.last_error
+            """,
+            (source, self._to_db(when or utcnow(), "last_run_at"), status, count,
+             (error or None) and error[:2000]),
+        )
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _stored_job(row: dict[str, Any]) -> StoredJob:
+    row.pop("dedupe_key", None)
+    return StoredJob(**row)
