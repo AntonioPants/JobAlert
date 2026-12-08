@@ -166,7 +166,8 @@ def save_new(db: Database, jobs: Iterable[Job]) -> tuple[list[Job], int]:
     """Store jobs not seen before. Returns (new non-duplicate jobs, number of duplicates).
 
     A job whose normalised title+company matches an earlier job (from any source)
-    is stored with ``duplicate_of`` set and is never scored or notified.
+    is stored with ``duplicate_of`` set. It is scored too, and replaces the earlier
+    job if it fits better (Database.promote_duplicates); only one of them is ever sent.
     """
     unique: dict[str, Job] = {}
     for job in jobs:
@@ -228,8 +229,14 @@ def notify_pending(
         for job in batch:
             log.info("   %.2f  %s | %s | %s", job.score or 0, job.title, job.company, job.url)
         return 0
-    # Reserve first: if this process dies while sending, these jobs are not sent again.
-    db.reserve(job.id for job in batch)
+    # Claim first: if this process dies while sending, these jobs are not sent again,
+    # and a run happening at the same time cannot send them too.
+    claimed = db.reserve(job.id for job in batch)
+    if len(claimed) < len(batch):
+        log.info("notify: %d jobs claimed by another run, skipped", len(batch) - len(claimed))
+        batch = [job for job in batch if job.id in claimed]
+        if not batch:
+            return 0
     try:
         result = send_fn(batch)
     except Exception:
@@ -249,6 +256,11 @@ def notify_pending(
                     len(ids), len(batch), len(failed), len(unknown))
     else:
         log.info("notify: %d jobs sent", len(ids))
+    if failed and not ids and not unknown:
+        # Nothing got through (e.g. wrong bot token or chat id). Fail the run, so GitHub
+        # marks it red and e-mails the repository owner: a channel that does not depend
+        # on Telegram working.
+        raise RuntimeError(f"no alert delivered: all {len(failed)} were rejected; they will be retried")
     return len(ids)
 
 
@@ -287,6 +299,9 @@ def run(
 
     lookback = config.lookback_days(profile)
     report.scored = score_jobs(db, profile, score_fn, lookback)
+    promoted = db.promote_duplicates()
+    if promoted:
+        log.info("%d duplicate(s) replaced a worse-scoring copy of the same job", promoted)
     try:
         report.notified = notify_pending(
             db, send_fn=send_fn, threshold=resolve_threshold(profile), lookback_days=lookback,

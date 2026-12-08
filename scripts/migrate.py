@@ -5,6 +5,8 @@
     python scripts/migrate.py --from sqlite:///data/jobs.db
                                                     ... and copy all jobs from that SQLite file
                                                     (jobs already in the target are kept)
+    python scripts/migrate.py --dashboard           ... and apply web/phase2.sql (dashboard tables:
+                                                    feedback, applications; Postgres only)
     python scripts/migrate.py --print-sql           print the Postgres schema, change nothing
 
 Safe to run any number of times: it only creates what is missing (tables, indexes,
@@ -21,7 +23,8 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 from core.db import JOB_FIELDS, Database, _schema  # noqa: E402
 
@@ -73,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--from", dest="source", metavar="URL", help="copy jobs from this database (e.g. sqlite:///data/jobs.db)")
     parser.add_argument("--check", action="store_true", help="print row counts after migrating")
+    parser.add_argument("--dashboard", action="store_true", help="also apply web/phase2.sql (Postgres)")
     parser.add_argument("--print-sql", action="store_true", help="print the Postgres schema and exit")
     args = parser.parse_args(argv)
 
@@ -90,6 +94,13 @@ def main(argv: list[str] | None = None) -> int:
     with Database(url) as target:
         target.init_schema()
         print("schema: up to date")
+        if args.dashboard:
+            if target.dialect != "postgres":
+                print("--dashboard needs Postgres (the dashboard does not use SQLite)", file=sys.stderr)
+                return 2
+            sql = (ROOT / "web" / "phase2.sql").read_text(encoding="utf-8")
+            target._conn.execute(sql)  # several statements, no parameters
+            print("dashboard tables (web/phase2.sql): up to date")
         if args.source:
             with Database(args.source) as source:
                 total, copied = copy_jobs(source, target)

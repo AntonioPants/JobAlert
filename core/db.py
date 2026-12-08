@@ -29,7 +29,8 @@ import json
 import logging
 import os
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
@@ -288,12 +289,18 @@ class Database:
         )
 
     def unscored_jobs(self, since: datetime, limit: int = 2000) -> list[StoredJob]:
-        """Jobs fetched after ``since`` that were never scored (not duplicates)."""
+        """Jobs fetched after ``since`` that were never scored.
+
+        Includes duplicates whose main job was not sent yet (see promote_duplicates).
+        """
         rows = self._rows(
             """
-            SELECT * FROM jobs
-            WHERE scored_at IS NULL AND duplicate_of IS NULL AND fetched_at >= ?
-            ORDER BY fetched_at, id
+            SELECT * FROM jobs j
+            WHERE j.scored_at IS NULL AND j.fetched_at >= ?
+              AND (j.duplicate_of IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM jobs c WHERE c.id = j.duplicate_of
+                    AND (c.notified_at IS NOT NULL OR c.notify_attempted_at IS NOT NULL)))
+            ORDER BY j.fetched_at, j.id
             LIMIT ?
             """,
             (self._to_db(since, "fetched_at"), int(limit)),
@@ -347,12 +354,73 @@ class Database:
             changed += max(cur.rowcount, 0)
         return changed
 
-    def reserve(self, job_ids: Iterable[str], when: datetime | None = None) -> None:
-        """Mark jobs as "about to be sent". Until released, they are never picked again."""
+    def reserve(self, job_ids: Iterable[str], when: datetime | None = None) -> set[str]:
+        """Claim jobs for sending. Returns the ids this caller got.
+
+        Each claim is one conditional UPDATE, so when two runs overlap (a local run and
+        GitHub Actions), only one of them gets a given job. Until released, a claimed job
+        is never picked again.
+        """
         when_db = self._to_db(when or utcnow(), "notify_attempted_at")
+        claimed: set[str] = set()
         for job_id in dict.fromkeys(job_ids):
-            self._execute("UPDATE jobs SET notify_attempted_at = ? WHERE id = ? AND notified_at IS NULL",
-                          (when_db, job_id))
+            cur = self._execute(
+                "UPDATE jobs SET notify_attempted_at = ? "
+                "WHERE id = ? AND notified_at IS NULL AND notify_attempted_at IS NULL",
+                (when_db, job_id),
+            )
+            if cur.rowcount == 1:
+                claimed.add(job_id)
+        return claimed
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run several statements atomically."""
+        if self.dialect == "postgres":
+            with self._conn.transaction():
+                yield
+            return
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+        self._conn.execute("COMMIT")
+
+    def promote_duplicates(self) -> int:
+        """Let a better copy of a job become the one that is sent.
+
+        Cross-source duplicates are scored too. When a copy scores higher than the
+        job it was filed under (e.g. a chain's "Aushilfe" ad: first seen in a far-away
+        town and rejected, then in Heilbronn), and nothing of the group was sent or
+        claimed yet, the copy becomes the main job and the others point to it.
+        Returns how many groups changed.
+        """
+        rows = self._rows(
+            """
+            SELECT d.id AS dup, c.id AS canon FROM jobs d JOIN jobs c ON c.id = d.duplicate_of
+            WHERE d.score IS NOT NULL AND c.scored_at IS NOT NULL
+              AND (c.score IS NULL OR d.score > c.score)
+              AND c.notified_at IS NULL AND c.notify_attempted_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM jobs k WHERE k.duplicate_of = c.id
+                    AND (k.notified_at IS NOT NULL OR k.notify_attempted_at IS NOT NULL))
+            ORDER BY d.score DESC, d.fetched_at, d.id
+            """
+        )
+        done: set[str] = set()
+        for row in rows:
+            if row["canon"] in done:
+                continue
+            done.add(row["canon"])
+            with self.transaction():
+                self._execute("UPDATE jobs SET duplicate_of = ? WHERE duplicate_of = ? AND id <> ?",
+                              (row["dup"], row["canon"], row["dup"]))
+                self._execute("UPDATE jobs SET duplicate_of = ? WHERE id = ?", (row["dup"], row["canon"]))
+                self._execute("UPDATE jobs SET duplicate_of = NULL WHERE id = ?", (row["dup"],))
+            log.info("promoted %s over %s (better score)", row["dup"], row["canon"])
+        return len(done)
 
     def release(self, job_ids: Iterable[str]) -> None:
         """Undo ``reserve`` for jobs known NOT to have been delivered, so they are retried."""

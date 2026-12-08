@@ -327,3 +327,43 @@ def test_load_dotenv(tmp_path, monkeypatch):
     assert os.environ["JA_TEST_SET"] == "real"
     for key in ("JA_TEST_A", "JA_TEST_B"):
         monkeypatch.delenv(key)
+
+
+def test_cut_off_copy_from_another_source_is_a_duplicate(db):
+    ba = make_job("arbeitsagentur", "1", company="Lidl Dienstleistung GmbH & Co. KG",
+                  title="Werkstudent Datenanalyse & Reporting - Qualität und Nachhalti")
+    own = make_job("lidl", "2", company="Lidl",
+                   title="Werkstudent Datenanalyse & Reporting – Qualität und Nachhaltigkeit (m/w/d)")
+    outbox = Outbox()
+    report = do_run(db, [FakeCollector("arbeitsagentur", [[ba]]), FakeCollector("lidl", [[own]])], outbox)
+    assert report.duplicates == 1 and len(outbox.sent) == 1
+
+
+def test_all_alerts_rejected_fails_the_run(db):
+    job = make_job("tum", "1", title="Werkstudent Web")
+    report = do_run(db, [FakeCollector("tum", [[job]])], Outbox(result=[]))
+    assert report.notify_error and "no alert delivered" in report.notify_error
+    assert db.get_job(job.id).notify_attempted_at is None  # released: retried next run
+
+
+def test_migrate_copies_jobs_once(tmp_path, capsys, monkeypatch):
+    import importlib.util
+
+    from core.db import Database
+
+    spec = importlib.util.spec_from_file_location("migrate", "scripts/migrate.py")
+    migrate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migrate)
+    src_url = f"sqlite:///{(tmp_path / 'src.db').as_posix()}"
+    with Database(src_url) as src:
+        src.init_schema()
+        src.insert_job(make_job("tum", "1"))
+        src.set_score(make_job("tum", "1").id, 70, ["ü reason"])
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{(tmp_path / 'dst.db').as_posix()}")
+    assert migrate.main(["--from", src_url]) == 0
+    assert migrate.main(["--from", src_url]) == 0
+    out = capsys.readouterr().out
+    assert "copied 1 of 1" in out and "copied 0 of 1" in out
+    with Database() as dst:
+        job = dst.get_job(make_job("tum", "1").id)
+        assert job.score == 70 and job.match_reasons == ["ü reason"]

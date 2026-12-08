@@ -121,7 +121,7 @@ class SitemapJobsCollector(Collector):
         urls: list[str] = []
         for loc in locs:
             child = urljoin(url, loc)
-            if self.child_sitemaps and not self.child_sitemaps.search(child):
+            if self.child_sitemaps and not self.child_sitemaps.search(urlsplit(child).path):  # not the host
                 continue
             urls += self._sitemap_urls(child, depth + 1)
         return urls

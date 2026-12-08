@@ -13,10 +13,7 @@ data/
 .env.*
 !.env.example
 
-# Personal application files: CVs and the applicant facts never go into Git
-assets/cv/*
-!assets/cv/README.md
-config/applicant.yaml
+# Never commit PDFs (CVs live in assets/cv/, ignored below)
 *.pdf
 
 # Node (dashboard)

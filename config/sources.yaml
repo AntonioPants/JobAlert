@@ -31,11 +31,12 @@ successfactors:
   - name: zf
     company: ZF
     url: https://jobs.zf.com
+    enabled: false      # works, but ZF had no student jobs in reachable towns (Dec 2026): example entry
 
 # --- Sitemap + JSON-LD --------------------------------------------------------------
 # For sites that list their job pages in a sitemap and mark them up with schema.org JobPosting.
 #   sitemap / sitemaps   sitemap URL(s); sitemap indexes are followed
-#   child_sitemaps       regex: in a sitemap index, follow only matching child sitemaps
+#   child_sitemaps       regex on the path: in a sitemap index, follow only matching child sitemaps
 #   job_url              regex a job link must match; a group named "id" gives the job number
 #   place_in_slug        true = keep only links that contain a reachable town (e.g. ...-heilbronn-412509)
 #   company_from_page    true = use the employer named on the job page (e.g. a subsidiary)

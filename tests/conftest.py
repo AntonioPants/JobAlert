@@ -59,8 +59,8 @@ def db(request, tmp_path):
         database = Database(f"sqlite:///{(tmp_path / 'jobs.db').as_posix()}")
     else:
         database = Database(os.environ["TEST_DATABASE_URL"])
-        database._execute("DROP TABLE IF EXISTS jobs")
-        database._execute("DROP TABLE IF EXISTS source_runs")
+        for table in ("jobs", "source_runs", "run_log", "monitor_state"):
+            database._execute(f"DROP TABLE IF EXISTS {table}")
     database.init_schema()
     yield database
     database.close()

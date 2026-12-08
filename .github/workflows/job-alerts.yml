@@ -46,6 +46,10 @@ jobs:
       LLM_SCORING: ${{ vars.LLM_SCORING }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       LLM_DAILY_BUDGET_USD: ${{ vars.LLM_DAILY_BUDGET_USD }}
+      # Dashboard integration (optional): "Application helper" buttons in alerts, and weekly
+      # keyword learning from Save/Dismiss/Applied (needs web/phase2.sql applied, see DEPLOY.md)
+      DASHBOARD_BASE_URL: ${{ vars.DASHBOARD_BASE_URL }}
+      KEYWORD_FEEDBACK: ${{ vars.KEYWORD_FEEDBACK }}
       # Optional: URL or e-mail put in the User-Agent so sites can contact you
       JOB_ALERTS_CONTACT: ${{ vars.JOB_ALERTS_CONTACT }}
       # Workflow inputs (empty on scheduled runs)
