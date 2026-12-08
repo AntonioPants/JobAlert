@@ -212,7 +212,7 @@ def test_matching_score_blends_llm_when_enabled(monkeypatch):
     rule, _ = score(job(), PROFILE)
     value, reasons = matching.score(job(), PROFILE)
     assert value == pytest.approx(round(0.6 * rule + 0.4 * 40, 1))
-    assert reasons[0].startswith("🤖 Mostly sales.")
+    assert any(reason.startswith("⚠ AI rating reduced the score") and "Mostly sales." in reason for reason in reasons)
 
 
 def test_matching_skips_llm_for_dropped_or_weak_jobs(monkeypatch):

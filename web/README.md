@@ -1,0 +1,14 @@
+# Phase 2 dashboard setup
+
+1. Confirm this GitHub repository is private before publishing Phase 2. Run the Phase 1 pipeline once to initialize the jobs schema.
+2. Run [phase2.sql](phase2.sql) in the Postgres SQL editor as the database owner. The dashboard connection needs SELECT on `jobs`, SELECT/INSERT/UPDATE on `job_feedback` and `applications`, and INSERT on `job_feedback_events` for the trigger. Grant USAGE on the event identity sequence if your managed database requires it. Give the pipeline user SELECT on `job_feedback_events`.
+3. Configure the dashboard server's `DATABASE_URL` and `DASHBOARD_PASSWORD` as private environment variables. Use the provider's TLS-enabled connection string. Keep the dashboard under HTTPS.
+4. Save your facts in the ignored `config/applicant.yaml`. For hosted deployments set the full YAML as the private dashboard environment variable `APPLICANT_CONFIG_YAML`. For local use, the dashboard reads the file above by default. `APPLICANT_CONFIG_PATH` can override its path.
+5. Put the four PDFs under the ignored `assets/cv/` directory on your computer. The helper recommends a filename, and you attach the PDF yourself. You can optionally transcribe verified CV statements into `cv_facts` under the CV IDs `it_en`, `it_de`, `tutor`, or `service`, then under `en` or `de` as a list of short sentences. Use simple sentences for German. The helper does not read or upload PDFs.
+6. Set the Actions variable `DASHBOARD_BASE_URL` to the dashboard's HTTPS origin and `KEYWORD_FEEDBACK=1` once the Phase 2 workflow passes them through.
+
+The required YAML keys are `start_date` and `available_until` (quoted DD.MM.YYYY dates), `hours`, `student_pay`, `standard_pay`, and `commute` (short German answers). Optional keys are `study_en`, `study_de`, and `cv_facts`. Keep this file and both deployment secrets out of Git.
+
+Open any job's Application helper. Review the CV and draft, set the form-answer limits, and send the application yourself. Afterward select the CV used, enter the note you sent, and choose **Record as applied**. The tracker stores this in Postgres and shows a follow-up when an application is still awaiting a reply after 14 days. The commute check uses the posting and the scorer's configured cities. It does not check timetables.
+
+Phase 2 feedback starts fresh from the dashboard's server-backed controls. Previous browser-only status changes do not carry over. Saved is recorded and neutral for scoring. The last decision per job from the previous eight completed weeks is counted. A keyword with at least two more Applied than Dismissed votes gains two points per keyword hit. Two more Dismissed votes than Applied reduces it by up to two points. The existing keyword cap and hard filters still apply. The snapshot changes on Mondays at 00:00 UTC and applies to newly scored jobs.

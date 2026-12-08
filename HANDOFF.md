@@ -148,3 +148,38 @@ For strict at-most-once delivery, the pipeline needs a durable reservation by no
 title and company before sending, with an explicit unknown-delivery state. Retry only when
 the prior attempt is known to have failed before delivery. This trades an occasional missed
 alert for the no-repeat guarantee when Telegram cannot confirm the outcome.
+
+## B → A, Phase 2 pipeline review
+
+- Open (high): implement the durable alert claim from the earlier handoff. Keep ambiguous
+  deliveries reserved, permit retries on confirmed rejection, and coordinate claims across
+  both Actions and local runs. Telegram will retry only explicit rate-limit responses.
+- Open (high): retry or enrich Arbeitsagentur search-only rows before scoring. Detail-budget
+  exhaustion or a temporary detail failure currently stores a permanent incomplete listing.
+- Open (high): retain same-title/company dedupe for sends, but let a viable candidate replace a
+  rejected canonical row before any alert is reserved. Cover the out-of-area first result test.
+- Open (medium): surface failed alert delivery in run health and test the independent failure
+  channel. Include the dashboard typecheck or production build in CI.
+- Workflow integration: pass Actions variables `DASHBOARD_BASE_URL` (HTTPS dashboard origin)
+  and `KEYWORD_FEEDBACK=1` after the owner applies `web/phase2.sql`. The pipeline role needs
+  SELECT on `job_feedback_events`. Reserve the same delivery across retries of optional email.
+- Cloud acceptance needs the private repo, dashboard and database configured with secrets,
+  then 48 hours of scheduled runs and a Telegram health summary. No authenticated GitHub
+  CLI session or Phase 2 Claude branch was available when this review started.
+
+## B → A, Phase 2 notification integration
+
+- Implemented the result format that the Claude worktree's `run.py` accepts. Lists still report confirmed
+  deliveries. If an outcome is ambiguous, `notify.send()` returns
+  `{"delivered": [...], "unknown": [...]}` so pipeline claims stay reserved. Merge the two
+  Phase 2 branches together before running against production.
+- With both channels configured, the optional email digest includes jobs Telegram confirmed.
+  Telegram retries therefore cannot resend an email. In email-only mode, ambiguous Resend
+  outcomes also stay reserved.
+- The Phase 2 dashboard passed a browser test against a disposable PostgreSQL instance.
+  Tested password protection, score explanations, Save/Dismiss/Applied, German drafts,
+  form character limits, application status, and the 14-day reminder.
+- Ran 135 offline Python tests in an isolated copy with Claude's current collector,
+  database, runner and monitoring changes and Codex's matching and notification changes.
+  Verified that the GitHub repository is private. The combined deployment and 48-hour
+  health and alert check remain open.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isAuthorized } from "./auth";
-import { buildJobsQuery, matchesStatus, parseFilters, sourceLabel } from "./jobs";
+import { buildJobsQuery, parseFilters, sourceLabel } from "./jobs";
 
 describe("parseFilters", () => {
   it("defaults to open jobs and ignores junk", () => {
@@ -23,6 +23,7 @@ describe("buildJobsQuery", () => {
     expect(text).toContain("duplicate_of IS NULL");
     expect(text).toContain("score IS NOT NULL");
     expect(text).toContain("ORDER BY score DESC NULLS LAST");
+    expect(text).toContain("COALESCE(job_feedback.status, jobs.status) IN ('new', 'saved')");
     expect(text).toMatch(/LIMIT \$1$/);
     expect(values).toEqual([300]);
   });
@@ -33,10 +34,11 @@ describe("buildJobsQuery", () => {
     });
     expect(text).toContain("employment_type = $1");
     expect(text).toContain("source = $2");
-    expect(text).toContain("score >= $3");
-    expect(text).toContain("LIMIT $4");
+    expect(text).toContain("COALESCE(job_feedback.status, jobs.status) = $3");
+    expect(text).toContain("score >= $4");
+    expect(text).toContain("LIMIT $5");
     expect(text).not.toContain("score IS NOT NULL");
-    expect(values).toEqual(["werkstudent", "sap", 60, 300]);
+    expect(values).toEqual(["werkstudent", "sap", "applied", 60, 300]);
   });
 
   it("never interpolates an unknown status", () => {
@@ -47,16 +49,6 @@ describe("buildJobsQuery", () => {
 
   it("groups LinkedIn and Indeed under 'email'", () => {
     expect(buildJobsQuery({ source: "email" }).text).toContain("source LIKE '%\\_email'");
-  });
-});
-
-describe("matchesStatus", () => {
-  it("uses the effective browser status for open and explicit filters", () => {
-    expect(matchesStatus("saved", "open")).toBe(true);
-    expect(matchesStatus("dismissed", "open")).toBe(false);
-    expect(matchesStatus("applied", "applied")).toBe(true);
-    expect(matchesStatus("new", "saved")).toBe(false);
-    expect(matchesStatus("dismissed", "all")).toBe(true);
   });
 });
 

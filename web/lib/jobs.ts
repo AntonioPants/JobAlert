@@ -58,12 +58,18 @@ export function buildJobsQuery(filters: Filters, limit = 300): { text: string; v
   if (filters.source === SOURCES_EMAIL) where.push("source LIKE '%\\_email' ESCAPE '\\'");
   else if (filters.source) add("source = $?", filters.source);
 
+  const status = "COALESCE(job_feedback.status, jobs.status)";
+  const filter = filters.status ?? "open";
+  if (filter === "open") where.push(`${status} IN ('new', 'saved')`);
+  else if (isStatus(filter)) add(`${status} = $?`, filter);
+
   if (filters.minScore !== undefined) add("score >= $?", filters.minScore);
 
   values.push(Math.max(1, Math.min(1000, Math.floor(limit))));
   const text =
     "SELECT id, source, title, company, location, remote, employment_type, url, posted_at, " +
-    "fetched_at, score, match_reasons, notified_at, status FROM jobs " +
+    `fetched_at, score, match_reasons, notified_at, ${status} AS status FROM jobs ` +
+    "LEFT JOIN job_feedback ON job_feedback.job_id = jobs.id " +
     `WHERE ${where.join(" AND ")} ` +
     `ORDER BY score DESC NULLS LAST, fetched_at DESC LIMIT $${values.length}`;
   return { text, values };
@@ -71,11 +77,6 @@ export function buildJobsQuery(filters: Filters, limit = 300): { text: string; v
 
 export function isStatus(value: unknown): value is Status {
   return typeof value === "string" && (STATUSES as readonly string[]).includes(value);
-}
-
-export function matchesStatus(status: Status, filter: string): boolean {
-  if (filter === "open") return status === "new" || status === "saved";
-  return !isStatus(filter) || status === filter;
 }
 
 export function sourceLabel(source: string): string {

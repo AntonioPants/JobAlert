@@ -1,6 +1,7 @@
 import json
 
 import pytest
+import requests
 import responses
 
 import notify
@@ -109,4 +110,40 @@ def test_telegram_decides_when_both_configured(tg_env, monkeypatch):
     monkeypatch.setenv("ALERT_EMAIL_TO", "me@example.com")
     responses.post(TG_URL, status=400, json={"ok": False})
     responses.post(email.API, json={"id": "abc"})
-    assert notify.send([stored(1)]) == []  # telegram failed -> retried next run
+    assert notify.send([stored(1)]) == []
+    assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_ambiguous_telegram_result_preserves_confirmed_ids_and_only_mails_those(tg_env, monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("ALERT_EMAIL_TO", "me@example.com")
+    responses.post(TG_URL, body=requests.Timeout())
+    responses.post(TG_URL, json={"ok": True})
+    responses.post(email.API, json={"id": "abc"})
+    unknown, delivered = stored(1, title="Unknown Telegram delivery"), stored(2)
+    assert notify.send([unknown, delivered]) == {"delivered": [delivered.id], "unknown": [unknown.id]}
+    assert len(responses.calls) == 3
+    assert "Unknown Telegram delivery" not in json.loads(responses.calls[2].request.body)["html"]
+
+
+@responses.activate
+def test_ambiguous_email_only_digest_is_unconfirmed(tg_env, monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("ALERT_EMAIL_TO", "me@example.com")
+    responses.post(email.API, status=503, json={"message": "Service unavailable"})
+    jobs = [stored(1), stored(2)]
+    assert notify.send(jobs) == {"delivered": [], "unknown": [job.id for job in jobs]}
+
+
+@responses.activate
+def test_application_buttons_link_to_right_job_in_digest(tg_env, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_BASE_URL", "https://dashboard.example/")
+    responses.post(TG_URL, json={"ok": True})
+    jobs = [stored(i) for i in range(6)]
+    assert notify.send(jobs) == [job.id for job in jobs]
+    markup = json.loads(responses.calls[0].request.body)["reply_markup"]["inline_keyboard"]
+    assert [row[0]["url"] for row in markup] == [
+        f"https://dashboard.example/jobs/{job.id}" for job in jobs
+    ]

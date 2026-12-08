@@ -1,8 +1,8 @@
 # Job alerts (personal)
 
-A small personal job alert. Every 2 hours it checks several job sources, keeps new jobs
+A small personal job alert. For the Phase 2 dashboard, see [Phase 2 setup](web/README.md). Every 2 hours it checks several job sources, keeps new jobs
 that fit the profile in `config/profile.yaml`, and sends a **Telegram message** with the link.
-No job is sent twice.
+The pipeline remembers confirmed alerts across runs. See the [delivery review](REVIEW_B.md) for the interrupted-run case.
 
 ```
  GitHub Actions (every 2 h)
@@ -29,7 +29,7 @@ You need: a GitHub account, Telegram on your phone, and (optional) a Gmail accou
 
 ### Step 1: Put the code on GitHub (5 min)
 
-1. On github.com click **New repository**, name it `job-alerts`, and leave it empty (no README).
+1. On github.com click **New repository**, name it `job-alerts`, set visibility to **Private**, and leave it empty (no README).
    * **Private** repos get 2,000 free Actions minutes a month. One run takes about 1–2 minutes, so
      12 runs a day is roughly 400–700 minutes a month. That fits.
 2. In a terminal inside this folder:
@@ -113,15 +113,13 @@ The rule-based score works on its own. Optionally Claude also rates each plausib
 
 ### Step 7 (optional): Dashboard (10 min)
 
-A web page listing all jobs by score, with filters (type, source, status, min score) and
-**Save / Applied / Dismiss** buttons. These buttons save your status in the current browser.
-Statuses are specific to that browser and dashboard URL. They do not affect Telegram alerts.
+A web page listing jobs by score with filters and application tools. Follow the [Phase 2 setup](web/README.md) to create the feedback and tracker tables before deploying.
 Host the dashboard on Vercel:
 
 1. <https://vercel.com> → **Add New → Project** → import your `job-alerts` repo.
 2. **Root Directory**: `web`. Framework: Next.js (detected).
 3. **Environment variables**: `DATABASE_URL` (connect to the database from step 3 with a role that
-   has `SELECT` access to `jobs`) and `DASHBOARD_PASSWORD` (choose one).
+   has the permissions described in the Phase 2 setup) and `DASHBOARD_PASSWORD` (choose one).
 4. **Deploy**. Open the URL; the browser asks for a password (any username, your `DASHBOARD_PASSWORD`).
 
 Local: `cd web && npm install && DATABASE_URL=... DASHBOARD_PASSWORD=... npm run dev` (needs Postgres).
@@ -171,7 +169,7 @@ cd web && npm install && npm test   # dashboard tests
 Each collector has timeouts, retries with exponential backoff (429/5xx), and one log line per run.
 A failing source is logged (and shown as a warning on the Actions run) but never stops the others.
 
-### Never twice
+### Notification deduplication
 
 * Every job gets a stable `id` (hash of source + source id). Known ids are skipped.
 * The same job from two sources (same title + company after normalisation, e.g. "(m/w/d)" and

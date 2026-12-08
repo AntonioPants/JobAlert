@@ -42,3 +42,11 @@ button:hover { border-color: var(--accent); }
   .job { grid-template-columns: 44px 1fr; }
   .actions { grid-column: 1 / -1; flex-direction: row; }
 }
+
+.application-form, .application-form label { display: grid; gap: .5rem; }
+.application-form { margin-block: 1.5rem; }
+.application-form textarea, .form-answers textarea { width: 100%; font: inherit; }
+.application-form button { justify-self: start; }
+.form-answers dt { font-weight: 600; }
+.form-answers dd { margin: .25rem 0 1rem; }
+.job details { margin-top: .5rem; }

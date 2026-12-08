@@ -10,7 +10,7 @@ from typing import Any
 
 from core.models import Job
 from matching import llm
-from matching.score import score as rule_score
+from matching.score import WARN, score as rule_score
 
 THRESHOLD = 50  # used only when config/profile.yaml has no matching.threshold
 
@@ -26,6 +26,8 @@ def score(job: Job, profile: dict[str, Any]) -> tuple[float | None, list[str]]:
     if rating is None:
         return value, reasons
     blended = round((1 - cfg["weight"]) * value + cfg["weight"] * rating.fit, 1)
+    if blended < value:
+        return blended, [*reasons, f"{WARN} AI rating reduced the score from {value:g} to {blended:g}. {rating.reason}"]
     return blended, [f"🤖 {rating.reason} (AI fit {rating.fit})", *reasons]
 
 
