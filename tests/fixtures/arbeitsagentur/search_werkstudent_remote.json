@@ -1,0 +1,128 @@
+{
+  "ergebnisliste": [
+    {
+      "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+      "stellenangebotsTitel": "Werkstudent:in (m/w/d) – Projektmanagement & Customer Care (10–20 Std./Woche, remote/hybrid)",
+      "eintrittszeitraum": {
+        "von": "2026-12-02"
+      },
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "KEINE_ANGABE",
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "strasse": "Görlitzer Straße",
+            "hausnummer": "52",
+            "plz": "10997",
+            "ort": "Berlin",
+            "region": "BERLIN",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 52.497156268,
+          "laenge": 13.439134515
+        }
+      ],
+      "homeofficemoeglich": true,
+      "homeofficetyp": "NACH_VEREINBARUNG",
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-02"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-02",
+      "aenderungsdatum": "2026-12-02T14:02:09.880",
+      "hauptberuf": "IT-Kundenbetreuer/in",
+      "firma": "Zone35 GmbH & Co. KG",
+      "arbeitgeberKundennummerHash": "ro7JsKedor1p5jZE2IrIixH6Wd7tKtJ6Bqs-i_ve9YM=",
+      "referenznummer": "10001-1004101597-S",
+      "alleBerufe": [
+        "IT-Kundenbetreuer/in"
+      ]
+    },
+    {
+      "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+      "stellenangebotsTitel": "Werkstudent IT (m/w/d)",
+      "arbeitszeitSchichtNachtWochenende": false,
+      "arbeitszeitTeilzeitAbend": false,
+      "arbeitszeitTeilzeitNachmittag": false,
+      "arbeitszeitTeilzeitVormittag": true,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "arbeitszeitVollzeit": false,
+      "eintrittszeitraum": {
+        "von": "2026-12-08"
+      },
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "KEINE_ANGABE",
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "strasse": "Siemensstr.",
+            "hausnummer": "8",
+            "plz": "21509",
+            "ort": "Glinde, Kreis Stormarn",
+            "region": "SCHLESWIG_HOLSTEIN",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 53.5277123,
+          "laenge": 10.2322986
+        }
+      ],
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-07"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-07",
+      "aenderungsdatum": "2026-12-08T10:42:52.702",
+      "hauptberuf": "IT-Administrator/in",
+      "firma": "Imparat Farbwerk Iversen & Mähl GmbH & Co. KG",
+      "arbeitgeberKundennummerHash": "0I5qKtV9kvdHKWUjWxK6_YurPxnsAuKzDELlhOoZ9Vk=",
+      "referenznummer": "10001-1004122498-S",
+      "alleBerufe": [
+        "IT-Administrator/in"
+      ]
+    },
+    {
+      "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+      "stellenangebotsTitel": "Werkstudent (w/m/d) Cybersecurity",
+      "quereinstiegGeeignet": false,
+      "arbeitszeitSchichtNachtWochenende": false,
+      "arbeitszeitTeilzeitAbend": false,
+      "arbeitszeitTeilzeitNachmittag": false,
+      "arbeitszeitTeilzeitVormittag": false,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "arbeitszeitVollzeit": true,
+      "eintrittszeitraum": {
+        "von": "2026-12-04"
+      },
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "KEINE_ANGABE",
+      "istGeringfuegigeBeschaeftigung": false,
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "plz": "91052",
+            "ort": "Erlangen",
+            "region": "BAYERN",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 49.5880258,
+          "laenge": 11.0123432
+        }
+      ],
+      "homeofficemoeglich": false,
+      "chiffrenummer": "530976-de",
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-03"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-03",
+      "aenderungsdatum": "2026-12-03T17:20:25.049",
+      "hauptberuf": "Betriebswirt/in (Hochschule) - Marketing",
+      "firma": "Siemens AG",
+      "arbeitgeberKundennummerHash": "kMMXym6Me35oUXiBe4YhZNnhsbt6t_xzJPx6op9mbzw=",
+      "referenznummer": "12465-1660860-1-S",
+      "alleBerufe": [
+        "Betriebswirt/in (Hochschule) - Marketing"
+      ]
+    }
+  ],
+  "maxErgebnisse": 23,
+  "page": 1,
+  "size": 3
+}

@@ -12,6 +12,7 @@ Table ``jobs`` = the ``Job`` contract fields plus
   score, match_reasons, notified_at, status       (shared contract)
   dedupe_key    normalised "title|company" for cross-source dedupe
   duplicate_of  id of an earlier job with the same dedupe_key (never notified)
+  scored_at     when matching.score() last ran for this job (NULL = not yet)
 
 Table ``source_runs`` remembers when each collector last ran, so slow / polite
 sources (SAP, TUM) are not fetched more often than they allow.
@@ -36,7 +37,7 @@ log = logging.getLogger(__name__)
 DEFAULT_SQLITE_URL = "sqlite:///data/jobs.db"
 
 JOB_FIELDS = [f.name for f in fields(Job)]
-_TIMESTAMP_COLUMNS = {"posted_at", "fetched_at", "notified_at", "last_run_at"}
+_TIMESTAMP_COLUMNS = {"posted_at", "fetched_at", "notified_at", "scored_at", "last_run_at"}
 
 
 def _schema(dialect: str) -> list[str]:
@@ -67,7 +68,8 @@ def _schema(dialect: str) -> list[str]:
             notified_at     {ts},
             status          TEXT NOT NULL DEFAULT 'new' CHECK (status IN ({statuses})),
             dedupe_key      TEXT NOT NULL,
-            duplicate_of    TEXT
+            duplicate_of    TEXT,
+            scored_at       {ts}
         )
         """,
         "CREATE INDEX IF NOT EXISTS jobs_dedupe_key_idx ON jobs (dedupe_key)",
@@ -173,6 +175,23 @@ class Database:
         """Create tables and indexes if they do not exist (safe to call every run)."""
         for statement in _schema(self.dialect):
             self._execute(statement)
+        # Add columns introduced after a database was first created.
+        ts = "TIMESTAMPTZ" if self.dialect == "postgres" else "TEXT"
+        existing = self._columns("jobs")
+        for column, sql_type in (("duplicate_of", "TEXT"), ("scored_at", ts)):
+            if column not in existing:
+                self._execute(f"ALTER TABLE jobs ADD COLUMN {column} {sql_type}")
+
+    def _columns(self, table: str) -> set[str]:
+        if self.dialect == "postgres":
+            rows = self._rows(
+                "SELECT column_name AS name FROM information_schema.columns "
+                "WHERE table_name = ? AND table_schema = current_schema()",
+                (table,),
+            )
+        else:
+            rows = self._rows(f"PRAGMA table_info({table})")
+        return {r["name"] for r in rows}
 
     # -- jobs --------------------------------------------------------------
 
@@ -215,10 +234,25 @@ class Database:
         return _stored_job(self._from_db(rows[0])) if rows else None
 
     def set_score(self, job_id: str, score: float | None, reasons: list[str]) -> None:
+        """Store a score. ``None`` means "rejected by matching" (still counts as scored)."""
         self._execute(
-            f"UPDATE jobs SET score = ?, match_reasons = {self._json_param()} WHERE id = ?",
-            (score, json.dumps(list(reasons), ensure_ascii=False), job_id),
+            f"UPDATE jobs SET score = ?, match_reasons = {self._json_param()}, scored_at = ? WHERE id = ?",
+            (score, json.dumps(list(reasons), ensure_ascii=False),
+             self._to_db(utcnow(), "scored_at"), job_id),
         )
+
+    def unscored_jobs(self, since: datetime, limit: int = 2000) -> list[StoredJob]:
+        """Jobs fetched after ``since`` that were never scored (not duplicates)."""
+        rows = self._rows(
+            """
+            SELECT * FROM jobs
+            WHERE scored_at IS NULL AND duplicate_of IS NULL AND fetched_at >= ?
+            ORDER BY fetched_at, id
+            LIMIT ?
+            """,
+            (self._to_db(since, "fetched_at"), int(limit)),
+        )
+        return [_stored_job(self._from_db(r)) for r in rows]
 
     def set_status(self, job_id: str, status: str) -> None:
         if status not in STATUSES:
@@ -272,6 +306,13 @@ class Database:
 
     def last_run(self, source: str) -> datetime | None:
         rows = self._rows("SELECT last_run_at FROM source_runs WHERE source = ?", (source,))
+        return self._from_db(rows[0])["last_run_at"] if rows else None
+
+    def last_success(self, source: str) -> datetime | None:
+        """When ``source`` last ran successfully (None if its latest run failed)."""
+        rows = self._rows(
+            "SELECT last_run_at FROM source_runs WHERE source = ? AND last_status = 'ok'", (source,)
+        )
         return self._from_db(rows[0])["last_run_at"] if rows else None
 
     def record_run(

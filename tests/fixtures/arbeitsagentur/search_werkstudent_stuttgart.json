@@ -1,0 +1,195 @@
+{
+  "ergebnisliste": [
+    {
+      "stellenangebotsart": "ARBEIT",
+      "stellenangebotsTitel": "Werkstudent:in (m/w/d) Betontechnologie",
+      "quereinstiegGeeignet": false,
+      "arbeitszeitSchichtNachtWochenende": false,
+      "arbeitszeitTeilzeitAbend": false,
+      "arbeitszeitTeilzeitNachmittag": false,
+      "arbeitszeitTeilzeitVormittag": false,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "arbeitszeitVollzeit": true,
+      "eintrittszeitraum": {
+        "von": "2026-12-02"
+      },
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "UNBEFRISTET",
+      "istGeringfuegigeBeschaeftigung": false,
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "strasse": "Vaihinger Strasse",
+            "hausnummer": "157a",
+            "plz": "70567",
+            "ort": "Stuttgart",
+            "region": "BADEN_WUERTTEMBERG",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 48.7280603,
+          "laenge": 9.134233
+        }
+      ],
+      "homeofficemoeglich": false,
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-02"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-02",
+      "aenderungsdatum": "2026-12-02T16:18:10.540",
+      "hauptberuf": "Baustoffprüfer/in - Mörtel und Beton",
+      "firma": "TPA GmbH",
+      "arbeitgeberKundennummerHash": "tPNL4U0TTAS_D2fYTBi-2JSmabWfiLfikyMAuoUTYpw=",
+      "referenznummer": "20506-1730-S",
+      "entfernung": 6,
+      "alleBerufe": [
+        "Baustoffprüfer/in - Mörtel und Beton"
+      ]
+    },
+    {
+      "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+      "stellenangebotsTitel": "Werkstudent Fahrzeugtechnik (m/w/d)",
+      "quereinstiegGeeignet": false,
+      "arbeitszeitSchichtNachtWochenende": false,
+      "arbeitszeitTeilzeitAbend": false,
+      "arbeitszeitTeilzeitNachmittag": false,
+      "arbeitszeitTeilzeitVormittag": false,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "arbeitszeitVollzeit": true,
+      "eintrittszeitraum": {
+        "von": "2027-01-02"
+      },
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "KEINE_ANGABE",
+      "istGeringfuegigeBeschaeftigung": false,
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "plz": "71229",
+            "ort": "Leonberg, Württemberg",
+            "region": "BADEN_WUERTTEMBERG",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 48.7895235,
+          "laenge": 9.0085368
+        }
+      ],
+      "homeofficemoeglich": false,
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-02"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-02",
+      "aenderungsdatum": "2026-12-02T07:02:06.895",
+      "externeURL": "https://studyflix.de/jobs/angebote/491693?l=868675&utm_source=ba",
+      "hauptberuf": "Ingenieur/in - Fahrzeugtechnik",
+      "firma": "Knorr-Bremse Systeme für Schienenfahrzeuge GmbH",
+      "referenznummer": "16818-100868675-S",
+      "entfernung": 13,
+      "alleBerufe": [
+        "Ingenieur/in - Fahrzeugtechnik"
+      ]
+    },
+    {
+      "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+      "stellenangebotsTitel": "Werkstudent*in Interieurentwicklung",
+      "quereinstiegGeeignet": false,
+      "arbeitszeitSchichtNachtWochenende": false,
+      "arbeitszeitTeilzeitAbend": true,
+      "arbeitszeitTeilzeitNachmittag": true,
+      "arbeitszeitTeilzeitVormittag": true,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "arbeitszeitVollzeit": false,
+      "eintrittszeitraum": {
+        "von": "2027-02-01"
+      },
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "KEINE_ANGABE",
+      "istGeringfuegigeBeschaeftigung": false,
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "plz": "71063",
+            "ort": "Sindelfingen",
+            "region": "BADEN_WUERTTEMBERG",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 48.7130581,
+          "laenge": 8.9970411
+        }
+      ],
+      "homeofficemoeglich": false,
+      "chiffrenummer": "MER0004B9G",
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-03"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-03",
+      "aenderungsdatum": "2026-12-03T17:34:24.318",
+      "hauptberuf": "Ingenieur/in - Fahrzeugtechnik",
+      "firma": "Mercedes-Benz Group AG",
+      "arbeitgeberKundennummerHash": "bYpSzo25jH8dzHywMh1uD_MCt5b5rndEW4jvwEZ3HUQ=",
+      "referenznummer": "13151-1660818-1-S",
+      "entfernung": 15,
+      "alleBerufe": [
+        "Ingenieur/in - Fahrzeugtechnik"
+      ]
+    },
+    {
+      "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+      "stellenangebotsTitel": "Werkstudent (m/w/d) kaufmännischer Bereich",
+      "arbeitszeitSchichtNachtWochenende": false,
+      "arbeitszeitTeilzeitAbend": true,
+      "arbeitszeitTeilzeitNachmittag": true,
+      "arbeitszeitTeilzeitVormittag": true,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "arbeitszeitVollzeit": false,
+      "eintrittszeitraum": {
+        "von": "2026-12-08"
+      },
+      "verguetungsangabe": "STUNDENLOHN",
+      "artDerVerguetung": "GEHALTSSPANNE",
+      "gehaltsspanneVon": 15.0,
+      "gehaltsspanneBis": 18.0,
+      "vertragsdauer": "KEINE_ANGABE",
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "strasse": "Filderhauptstraße",
+            "hausnummer": "14",
+            "plz": "70599",
+            "ort": "Stuttgart",
+            "region": "BADEN_WUERTTEMBERG",
+            "land": "DEUTSCHLAND"
+          },
+          "breite": 48.7009912,
+          "laenge": 9.2127969
+        }
+      ],
+      "homeofficemoeglich": false,
+      "veroeffentlichungszeitraum": {
+        "von": "2026-12-08"
+      },
+      "datumErsteVeroeffentlichung": "2026-12-08",
+      "aenderungsdatum": "2026-12-08T08:35:56.546",
+      "hauptberuf": "Bürokaufmann/-frau",
+      "firma": "Martin Meister",
+      "arbeitgeberKundennummerHash": "_ci3czhBdgF7CS1_julLMkgPM0zWVi-XfRnCaB5pjfk=",
+      "referenznummer": "10000-1208951036-S",
+      "entfernung": 8,
+      "alleBerufe": [
+        "Bürokaufmann/-frau"
+      ]
+    }
+  ],
+  "maxErgebnisse": 23,
+  "page": 1,
+  "size": 4,
+  "woOutput": {
+    "bereinigterOrt": "Stuttgart",
+    "suchmodus": "UMKREISSUCHE",
+    "koordinaten": [
+      {
+        "lat": 48.76853655,
+        "lon": 9.1777824
+      }
+    ]
+  }
+}

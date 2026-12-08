@@ -1,0 +1,79 @@
+name: Job alerts
+
+on:
+  schedule:
+    # Every 2 hours at minute 17 (UTC). GitHub may start scheduled runs a few
+    # minutes late; in public repos it pauses schedules after 60 days without activity.
+    - cron: "17 */2 * * *"
+  workflow_dispatch:            # adds the "Run workflow" button in the Actions tab
+    inputs:
+      dry_run:
+        description: "Dry run: collect and score, but send nothing"
+        type: boolean
+        default: false
+      force:
+        description: "Ignore per-source minimum intervals (SAP 6h, TUM 3h)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Never run two pipelines at the same time (that could send a job twice).
+concurrency:
+  group: job-alerts
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Required
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Telegram / e-mail notifications (used by notify/, Agent B)
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+      ALERT_EMAIL_FROM: ${{ secrets.ALERT_EMAIL_FROM }}
+      # LinkedIn / Indeed alert e-mails (optional)
+      GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      GMAIL_LABEL: ${{ vars.GMAIL_LABEL }}
+      # Optional: URL or e-mail put in the User-Agent so sites can contact you
+      JOB_ALERTS_CONTACT: ${{ vars.JOB_ALERTS_CONTACT }}
+      # Workflow inputs (empty on scheduled runs)
+      DRY_RUN: ${{ inputs.dry_run }}
+      FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check secrets
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error title=DATABASE_URL missing::Add the DATABASE_URL secret (README step 3). Without a persistent database every run would forget which jobs were already sent."
+            exit 1
+          fi
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning title=Telegram not configured::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID missing: no Telegram messages will be sent (README step 2)."
+          fi
+          if [ -z "$GMAIL_ADDRESS" ] || [ -z "$GMAIL_APP_PASSWORD" ]; then
+            echo "::notice title=Gmail not configured::LinkedIn/Indeed alert e-mails are skipped (README step 4, optional)."
+          fi
+
+      - name: Collect, score and notify
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          python run.py "${args[@]}"

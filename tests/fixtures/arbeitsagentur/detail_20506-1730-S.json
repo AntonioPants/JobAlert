@@ -1,0 +1,48 @@
+{
+  "stellenangebotsart": "ARBEIT",
+  "stellenangebotsTitel": "Werkstudent:in (m/w/d) Betontechnologie",
+  "quereinstiegGeeignet": false,
+  "stellenangebotsBeschreibung": "Suchst du eine neue Herausforderung in der Baustoffprüfung? Bei uns hast du die Möglichkeit, deine Expertise in einem dynamischen Team einzusetzen und einen wesentlichen Beitrag zur Qualität und Sicherheit von Bauprojekten zu leisten.\n\nWas für uns zählt\n\n- Du bist eingeschriebene:r Student:in im Bachelor oder Master im Bauingenieurwesen oder verwandter Studiengänge\n- Du hast handwerkliches Geschick und technisches Interesse und praktische Arbeit im Freien begeistert dich\n- Du zeichnest dich durch Teamfähigkeit, Freude am Lernen sowie eine sorgfältige Arbeitsweise aus.\n- Du besitzt sehr gute Deutschkenntnisse.\n\nKennst du noch andere, die das können? Dann arbeite künftig weiterhin mit deinen Lieblingskolleg:innen zusammen bei der TPA und profitiere von unserem attraktiven Empfehlungsprogramm!\n\nIhr Beitrag bei uns\n\n- Du arbeitest an Projekten im Neubau und Bestand mit\n- Du unterstützt die Ingenieur:innen bei der Durchführung und Auswertung von Beton- und Bauwerksprüfungen im Labor und auf Baustellen",
+  "arbeitszeitSchichtNachtWochenende": false,
+  "arbeitszeitTeilzeitAbend": false,
+  "arbeitszeitTeilzeitNachmittag": false,
+  "arbeitszeitTeilzeitVormittag": false,
+  "arbeitszeitTeilzeitFlexibel": false,
+  "arbeitszeitVollzeit": true,
+  "eintrittszeitraum": {
+    "von": "2026-12-02"
+  },
+  "verguetungsangabe": "KEINE_ANGABEN",
+  "vertragsdauer": "UNBEFRISTET",
+  "istGeringfuegigeBeschaeftigung": false,
+  "istBehinderungGefordert": false,
+  "stellenlokationen": [
+    {
+      "adresse": {
+        "strasse": "Vaihinger Strasse",
+        "hausnummer": "157a",
+        "plz": "70567",
+        "ort": "Stuttgart",
+        "region": "BADEN_WUERTTEMBERG",
+        "land": "DEUTSCHLAND"
+      },
+      "breite": 48.7280603,
+      "laenge": 9.134233
+    }
+  ],
+  "homeofficemoeglich": false,
+  "istPrivateArbeitsvermittlung": false,
+  "istArbeitnehmerUeberlassung": false,
+  "veroeffentlichungszeitraum": {
+    "von": "2026-12-02"
+  },
+  "datumErsteVeroeffentlichung": "2026-12-02",
+  "aenderungsdatum": "2026-12-02T16:18:10.540",
+  "istBetreut": true,
+  "hauptberuf": "Baustoffprüfer/in - Mörtel und Beton",
+  "firma": "TPA GmbH",
+  "arbeitgeberKundennummerHash": "tPNL4U0TTAS_D2fYTBi-2JSmabWfiLfikyMAuoUTYpw=",
+  "allianzpartnerUrl": "www.strabag.com",
+  "allianzpartnerName": "STRABAG BRVZ GmbH & Co. KG",
+  "referenznummer": "20506-1730-S"
+}

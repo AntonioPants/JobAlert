@@ -86,6 +86,7 @@ class StoredJob(Job):
     notified_at: datetime | None = None
     status: str = "new"
     duplicate_of: str | None = None
+    scored_at: datetime | None = None
 
 
 # Descriptions are trimmed so one huge posting cannot bloat the database.

@@ -1,0 +1,47 @@
+{
+  "stellenangebotsart": "PRAKTIKUM_TRAINEE",
+  "stellenangebotsTitel": "Werkstudent Fahrzeugtechnik (m/w/d)",
+  "quereinstiegGeeignet": false,
+  "stellenangebotsBeschreibung": "Werkstudierendenstelle Werkstudent Fahrzeugtechnik (m/w/d)\nWerkstudent im Bereich Applikation und Fahrversuch (m/w/d)\nAls Werkstudent unterstützen Sie die Abteilung T/CS-BC-RD22 System Quality &amp; Application bei Knorr‑Bremse Systeme für Nutzfahrzeuge GmbH. Die Stelle ist in Teilzeit und befristet; die Ausschreibungs-ID lautet 10840.\nIhre Aufgaben umfassen die Mitwirkung bei der Planung von Fahrzeugdauerläufen, die Vorbereitung und Durchführung der Dauerläufe sowie das Auslesen, Ablegen und die Dokumentation der erfassten Daten. Zudem arbeiten Sie an der Automatisierung der genannten Abläufe mit und sammeln so praktische Erfahrung in anspruchsvollen Test- und Validierungsaufgaben.\nIhr Profil: Sie studieren Elektrotechnik, Informatik, Maschinenbau oder eine vergleichbare Fachrichtung und verfügen über sehr gute Deutsch- und Englischkenntnisse in Wort und Schrift. Sie interessieren sich für Nutzfahrzeuge und komplexe mechanische Systeme und bringen erste Programmierkenntnisse mit; Python und Perl sind wünschenswert. Sie arbeiten systematisch und zielorientiert.\nWir bieten eine verantwortungsvolle und abwechslungsreiche Werkstudententätigkeit in einem internationalen Umfeld mit vielfältigen Weiterbildungsangeboten. Zu den Rahmenbedingungen und Zusatzleistungen zählen flexible Arbeitszeitmodelle, Sabbatical‑Optionen, mobiles Arbeiten, die Möglichkeit, bis zu zwanzig Tage im Jahr aus dem EU‑Ausland zu arbeiten, sowie Urlaubs‑ und Weihnachtsgeld, Kantinennutzung, Sport‑ und Gesundheitsprogramme, Corporate Volunteering und ein Business Bike. Erleben Sie unser motiviertes Team und gestalten Sie gemeinsam mit uns die Mobilität der Zukunft!",
+  "geforderterBildungsabschluss": "NICHT_RELEVANT",
+  "arbeitszeitSchichtNachtWochenende": false,
+  "arbeitszeitTeilzeitAbend": false,
+  "arbeitszeitTeilzeitNachmittag": false,
+  "arbeitszeitTeilzeitVormittag": false,
+  "arbeitszeitTeilzeitFlexibel": false,
+  "arbeitszeitVollzeit": true,
+  "eintrittszeitraum": {
+    "von": "2027-01-02"
+  },
+  "verguetungsangabe": "KEINE_ANGABEN",
+  "vertragsdauer": "KEINE_ANGABE",
+  "istGeringfuegigeBeschaeftigung": false,
+  "istBehinderungGefordert": false,
+  "stellenlokationen": [
+    {
+      "adresse": {
+        "plz": "71229",
+        "ort": "Leonberg, Württemberg",
+        "region": "BADEN_WUERTTEMBERG",
+        "land": "DEUTSCHLAND"
+      },
+      "breite": 48.7895235,
+      "laenge": 9.0085368
+    }
+  ],
+  "homeofficemoeglich": false,
+  "istPrivateArbeitsvermittlung": false,
+  "istArbeitnehmerUeberlassung": false,
+  "veroeffentlichungszeitraum": {
+    "von": "2026-12-02"
+  },
+  "datumErsteVeroeffentlichung": "2026-12-02",
+  "aenderungsdatum": "2026-12-02T07:02:06.895",
+  "externeURL": "https://studyflix.de/jobs/angebote/491693?l=868675&utm_source=ba",
+  "istBetreut": false,
+  "hauptberuf": "Ingenieur/in - Fahrzeugtechnik",
+  "firma": "Knorr-Bremse Systeme für Schienenfahrzeuge GmbH",
+  "allianzpartnerUrl": "www.studyflix.de",
+  "allianzpartnerName": "Studyflix GmbH",
+  "referenznummer": "16818-100868675-S"
+}
