@@ -1,0 +1,148 @@
+# Antonio's job profile. Edit freely: every run reads this file.
+# Scores are 0..100. A job is sent to Telegram when score >= matching.threshold.
+
+person:
+  name: Antonio
+  study: B.Sc. Information Engineering, 3rd semester, TUM Campus Heilbronn
+  languages: {en: native, de: B1}
+  hours_per_week: [10, 15]
+  earliest_start: 2027-01        # jobs starting earlier still show, with a note
+
+# --- what the collectors search for (Arbeitsagentur) ---------------------------
+search:
+  terms: [Werkstudent, Working Student, studentische Hilfskraft, Praktikum, Minijob, Aushilfe, Nachhilfe]
+  days_back: 7
+
+locations:
+  default_radius_km: 15
+  remote: true                   # also search remote / home-office jobs
+  places:                        # Arbeitsagentur search areas
+    - {name: Heilbronn, radius_km: 25}          # covers Neckarsulm, Bad Friedrichshall
+    - {name: Bietigheim-Bissingen, radius_km: 10}
+    - {name: Ludwigsburg, radius_km: 10}
+    - {name: Stuttgart, radius_km: 15}
+  # Places reachable by train/bus from Heilbronn. A job elsewhere is dropped
+  # unless it is fully remote. "home" places score highest.
+  home: [Heilbronn, Neckarsulm, Bad Friedrichshall, Weinsberg, Flein, Talheim, Leingarten, Lauffen]
+  reachable: [Bietigheim-Bissingen, Bietigheim, Ludwigsburg, Stuttgart, Besigheim, Kirchheim am Neckar,
+              Bad Rappenau, Bad Wimpfen, Öhringen, Eppingen, Kornwestheim, Untergruppenbach, Erlenbach, Obersulm]
+
+# --- matching ------------------------------------------------------------------
+matching:
+  threshold: 50
+
+  # Points for the kind of job (max 35). Types not listed get 10.
+  job_types:
+    werkstudent: 35
+    hiwi: 35
+    nachhilfe: 30
+    minijob: 25
+    aushilfe: 25
+    teilzeit: 20
+    praktikum: 20               # often full-time (then -15): allowed, slightly lower
+
+  # Keywords (German + English), matched in title (x2.5) and description. Max 35 points.
+  keywords:
+    strong:                     # 10 points in the title, 4 in the text
+      - python
+      - java
+      - software
+      - softwareentwicklung
+      - developer
+      - entwickler
+      - programmier
+      - data
+      - daten
+      - informatik
+      - information engineering
+      - machine learning
+      - künstliche intelligenz
+      - " ki "
+      - " ai "
+      - artificial intelligence
+      - digitalisierung
+      - digitalization
+      - " it "
+      - it-
+      - mathe
+      - mathematik
+      - mathematics
+      - tutor
+      - nachhilfe
+    normal:                     # 5 points in the title, 2 in the text
+      - finance
+      - finanz
+      - risk
+      - risiko
+      - controlling
+      - analytics
+      - analyst
+      - web
+      - frontend
+      - backend
+      - cloud
+      - sql
+      - automatisierung
+      - automation
+      - physik
+      - physics
+      - englisch
+      - english
+      - lidl
+      - kaufland
+      - aldi
+      - schwarz
+      - einzelhandel
+      - retail
+      - verkauf
+      - kasse
+      - gastronomie
+      - service
+      - hotel
+      - lager
+      - warehouse
+
+  # Titles containing any of these are dropped.
+  exclude_title:
+    - senior
+    - lead
+    - leitung
+    - leiter
+    - head of
+    - principal
+    - manager
+    - teamleiter
+    - vollzeit
+    - full-time
+    - full time
+    - ausbildung
+    - azubi
+    - schülerpraktikum
+    - schüler-praktikum
+    - duales studium
+    - abschlussarbeit
+    - masterarbeit
+    - bachelorarbeit
+    - thesis
+    - lkw-fahrer
+    - kraftfahrer
+    - berufskraftfahrer
+    - fahrer
+    - kurier
+
+  # Employment types that are always dropped.
+  exclude_types: [vollzeit, ausbildung]
+
+# --- optional AI rating (Claude API) --------------------------------------------
+# Off unless the environment variable LLM_SCORING=1 and ANTHROPIC_API_KEY are set.
+llm:
+  model: claude-opus-5-5
+  min_rule_score: 40            # only ask the AI about jobs that already look plausible
+  weight: 0.4                   # final = 60% rules + 40% AI
+  daily_budget_usd: 0.50        # hard cap per day (UTC)
+
+# --- notifications ----------------------------------------------------------------
+notify:
+  max_per_run: 20
+  lookback_days: 7
+  digest_over: 5                # more than 5 matches at once -> one digest message

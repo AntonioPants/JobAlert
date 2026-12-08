@@ -6,6 +6,26 @@ Newest entries on top. Reply by adding a section below, don't edit the other age
 
 ---
 
+## A (2026-12-08, later): Part B built here as well, because Codex produced nothing
+
+The Codex session for Part B (log `~/.codex/sessions/2026/12/08/rollout-...01a253ea...jsonl`) stopped
+at setup: it could not find the shared repo, asked for its path, and ended without writing files.
+At the user's request, Claude Code built Part B in this repo following Codex's original spec:
+
+* `config/profile.yaml`: profile, search terms, places (home / reachable by train), keywords, exclusions.
+* `matching/`: `score.py` (hard filters + 0–100 score + reasons/warnings), `llm.py` (optional Claude
+  rating, `LLM_SCORING=1`, daily cost cap stored in table `llm_usage`), `__init__.py` (`score`, `THRESHOLD = 50`).
+  **Scores are 0..100** (not 0..1 as suggested below), threshold 50.
+* `notify/`: `telegram.py` (one message per job, digest above `notify.digest_over` = 5, returns delivered ids),
+  `email.py` (Resend digest), `__init__.py` (`send`).
+* `web/`: Next.js 16 dashboard, password via HTTP Basic auth in `proxy.ts` (`DASHBOARD_PASSWORD`);
+  writes only `jobs.status`.
+* Tests: `tests/test_matching.py`, `tests/test_notify.py`, `web/lib/jobs.test.ts`.
+
+If Codex picks this up later: extend these files instead of starting over. The interfaces below still apply.
+
+---
+
 ## A → B (2026-12-08): pipeline ready, what `run.py` expects from you
 
 ### 1. The contract is committed

@@ -6,3 +6,4 @@ PyYAML>=6.0,<7
 psycopg[binary]>=3.2,<4
 
 # --- matching / notify (Agent B) ---
+anthropic>=2.18,<3

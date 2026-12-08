@@ -15,10 +15,11 @@ No job is sent twice.
         └─ notify.send(jobs) ──► Telegram (and optional e-mail)
 ```
 
-| Part | Who | Files |
-|---|---|---|
-| Collecting, database, scheduling | Agent A | `core/`, `collectors/`, `run.py`, `.github/workflows/` |
-| Scoring, notifications, dashboard, profile | Agent B | `matching/`, `notify/`, `web/`, `config/profile.yaml` |
+| Part | Files |
+|---|---|
+| Collecting, database, scheduling | `core/`, `collectors/`, `run.py`, `.github/workflows/` |
+| Scoring, notifications, profile | `matching/`, `notify/`, `config/profile.yaml` |
+| Dashboard (optional) | `web/` (Next.js) |
 
 ---
 
@@ -99,6 +100,45 @@ owners can reach you.
 
 ---
 
+### Step 6 (optional): AI rating with Claude (2 min)
+
+The rule-based score works on its own. Optionally Claude also rates each plausible job
+(0–100 plus one sentence why); the final score is 60 % rules + 40 % AI.
+
+1. Create an API key at <https://platform.claude.com> → API keys, add it as secret `ANTHROPIC_API_KEY`.
+2. Add the **variable** `LLM_SCORING` = `1`.
+3. Cost cap: `llm.daily_budget_usd` in `config/profile.yaml` (default $0.50/day; override with
+   variable `LLM_DAILY_BUDGET_USD`). Spending is tracked per day in the database; when the cap is
+   reached, jobs get rule scores only until the next day. Only jobs with a rule score ≥ 40 are sent to the AI.
+
+### Step 7 (optional): Dashboard (10 min)
+
+A web page listing all jobs by score, with filters (type, source, status, min score) and
+**Save / Applied / Dismiss** buttons. Dismissed jobs are never notified. Host it free on Vercel:
+
+1. <https://vercel.com> → **Add New → Project** → import your `job-alerts` repo.
+2. **Root Directory**: `web`. Framework: Next.js (detected).
+3. **Environment variables**: `DATABASE_URL` (same as step 3) and `DASHBOARD_PASSWORD` (choose one).
+4. **Deploy**. Open the URL; the browser asks for a password (any username, your `DASHBOARD_PASSWORD`).
+
+Local: `cd web && npm install && DATABASE_URL=... DASHBOARD_PASSWORD=... npm run dev` (needs Postgres).
+
+## How jobs are scored
+
+`matching/score.py`, settings in `config/profile.yaml`. Score 0–100; sent when ≥ `matching.threshold` (50).
+
+* **Dropped** (never sent): full-time / senior / lead roles, apprenticeships, theses, driving jobs
+  (`exclude_title`); a required driving licence or own car; required French/Spanish/other languages;
+  places not reachable by train from Heilbronn (`locations.home` / `locations.reachable`) unless fully remote;
+  SAP jobs abroad.
+* **Points**: job type (max 35), keywords in title/text (max 35, German + English), location (home 20,
+  reachable 14, fully remote 18), English posting 10 / German 6, TUM Campus Heilbronn HiWi +10.
+* **Penalties with a ⚠ warning**: "sehr gute Deutschkenntnisse" / "verhandlungssicheres Deutsch" (−15),
+  probably full-time (−15), more than 20 h/week (−15), optional driving licence (−5), unclear location (0 points).
+
+Telegram gets one message per job (title, company, location, score, top 2 reasons + warnings, link);
+more than 5 at once arrive as one digest. Tune keywords, places and the threshold in `config/profile.yaml`.
+
 ## Running locally
 
 ```bash
@@ -107,11 +147,13 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 cp .env.example .env          # fill in what you need; without DATABASE_URL it uses SQLite (data/jobs.db)
+                              # (the dashboard needs Postgres; SQLite is for the pipeline only)
 python run.py --dry-run       # collect + score, send nothing
 python run.py --only tum      # just one source (arbeitsagentur, sap, tum, email_alerts)
 python run.py --force         # ignore the per-source waiting times
 python -m collectors.email_alerts   # show what is extracted from your Gmail label
 python -m pytest              # tests (offline, use recorded responses in tests/fixtures/)
+cd web && npm install && npm test   # dashboard tests
 ```
 
 ## Sources: what we found and how we access them

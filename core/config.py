@@ -12,7 +12,7 @@ The pipeline only reads these keys (all optional; defaults below):
         - {name: Heilbronn, radius_km: 25}
         - Stuttgart                         # plain string -> default radius
     matching:
-      threshold: 0.5                       # notify when score >= threshold
+      threshold: 50                        # notify when score >= threshold (scores 0..100)
     notify:
       max_per_run: 20                      # cap messages per run (no flooding)
       lookback_days: 7                     # only notify jobs fetched in the last N days
@@ -52,7 +52,7 @@ DEFAULT_PLACES = [
 ]
 DEFAULT_RADIUS_KM = 15
 DEFAULT_DAYS_BACK = 7
-DEFAULT_THRESHOLD = 0.5
+DEFAULT_THRESHOLD = 50.0  # scores are 0..100
 DEFAULT_MAX_PER_RUN = 20
 DEFAULT_LOOKBACK_DAYS = 7
 

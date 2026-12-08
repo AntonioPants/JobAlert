@@ -9,7 +9,7 @@ from collectors.base import Collector
 from core.models import utcnow
 from tests.conftest import make_job
 
-PROFILE = {"matching": {"threshold": 0.5}, "notify": {"max_per_run": 20, "lookback_days": 7}}
+PROFILE = {"matching": {"threshold": 50}, "notify": {"max_per_run": 20, "lookback_days": 7}}
 
 
 class FakeCollector(Collector):
@@ -31,8 +31,8 @@ class FakeCollector(Collector):
 def score_by_title(job, profile):
     """Fake matching.score: 'Werkstudent' jobs match, everything else does not."""
     if "Werkstudent" in job.title:
-        return 0.9, ["werkstudent"]
-    return 0.1, []
+        return 90.0, ["werkstudent"]
+    return 10.0, []
 
 
 class Outbox:
@@ -66,7 +66,7 @@ def test_pipeline_notifies_matching_jobs_exactly_once(db):
     assert report.new_jobs == 2 and report.scored == 2 and report.notified == 1
     assert [j.id for j in outbox.sent] == [good.id]
     sent_job = outbox.sent[0]
-    assert sent_job.score == 0.9 and sent_job.match_reasons == ["werkstudent"]
+    assert sent_job.score == 90.0 and sent_job.match_reasons == ["werkstudent"]
 
     # Same jobs again on later runs: nothing new, nothing sent again.
     for _ in range(2):

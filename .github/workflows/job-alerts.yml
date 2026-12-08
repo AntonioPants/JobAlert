@@ -41,6 +41,10 @@ jobs:
       GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       GMAIL_LABEL: ${{ vars.GMAIL_LABEL }}
+      # Optional AI rating (Claude API): set variable LLM_SCORING=1 and secret ANTHROPIC_API_KEY
+      LLM_SCORING: ${{ vars.LLM_SCORING }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      LLM_DAILY_BUDGET_USD: ${{ vars.LLM_DAILY_BUDGET_USD }}
       # Optional: URL or e-mail put in the User-Agent so sites can contact you
       JOB_ALERTS_CONTACT: ${{ vars.JOB_ALERTS_CONTACT }}
       # Workflow inputs (empty on scheduled runs)
