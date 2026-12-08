@@ -13,6 +13,12 @@ data/
 .env.*
 !.env.example
 
+# Personal application files: CVs and the applicant facts never go into Git
+assets/cv/*
+!assets/cv/README.md
+config/applicant.yaml
+*.pdf
+
 # Node (dashboard)
 node_modules/
 .next/

@@ -233,6 +233,7 @@ def _company_location(lines: list[str]) -> tuple[str, str]:
 
 class EmailAlertsCollector(Collector):
     name = "email_alerts"
+    expect_results = False  # an inbox without new alert e-mails is normal
     min_interval_hours = 0.0
 
     def __init__(

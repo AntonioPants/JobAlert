@@ -114,7 +114,22 @@ def test_duplicate_ids_within_one_batch(db):
     assert len(outbox.sent) == 1
 
 
-def test_failed_send_is_retried_next_run_and_not_duplicated(db):
+def test_known_failed_send_is_retried_next_run_and_not_duplicated(db):
+    job = make_job("tum", "1", title="Werkstudent Web")
+    collector = FakeCollector("tum", [[job], [job], [job]])
+
+    report = do_run(db, [collector], Outbox(result=False))  # Telegram said no: nothing delivered
+    assert report.notified == 0 and db.get_job(job.id).notified_at is None
+
+    outbox = Outbox()
+    report = do_run(db, [collector], outbox)
+    assert report.notified == 1 and [j.id for j in outbox.sent] == [job.id]
+    report = do_run(db, [collector], outbox)
+    assert len(outbox.sent) == 1
+
+
+def test_send_that_crashes_is_never_repeated(db):
+    """At most once: if send() raises, the jobs may have gone out, so they are not sent again."""
     job = make_job("tum", "1", title="Werkstudent Web")
     collector = FakeCollector("tum", [[job], [job]])
 
@@ -122,14 +137,36 @@ def test_failed_send_is_retried_next_run_and_not_duplicated(db):
         raise ConnectionError("telegram down")
 
     report = do_run(db, [collector], explode)
-    assert report.notify_error and report.notified == 0
-    assert db.get_job(job.id).notified_at is None
-
+    assert report.notify_error and report.notified == 0 and report.unconfirmed == 1
     outbox = Outbox()
-    report = do_run(db, [collector], outbox)
-    assert report.notified == 1 and [j.id for j in outbox.sent] == [job.id]
-    report = do_run(db, [collector], outbox)
-    assert len(outbox.sent) == 1
+    do_run(db, [collector], outbox)
+    assert outbox.sent == []
+    assert [j.id for j in db.unconfirmed(since=job.fetched_at.replace(year=2000))] == [job.id]
+
+
+def test_unknown_delivery_is_not_retried_but_failed_is(db):
+    a = make_job("tum", "1", title="Werkstudent A")
+    b = make_job("tum", "2", title="Werkstudent B")
+    c = make_job("tum", "3", title="Werkstudent C")
+    collector = FakeCollector("tum", [[a, b, c], [a, b, c]])
+    first = Outbox(result=lambda jobs: {"delivered": [a.id], "unknown": [b.id]})
+    report = do_run(db, [collector], first)
+    assert report.notified == 1 and report.unconfirmed == 1
+    second = Outbox()
+    do_run(db, [collector], second)
+    assert [j.id for j in second.sent] == [c.id]  # c failed for sure: retried; b unknown: not re-sent
+
+
+def test_crash_after_reserve_prevents_resend(db):
+    """Simulates the process dying after jobs were reserved but before results were stored."""
+    job = make_job("tum", "1", title="Werkstudent Web")
+    db.init_schema()
+    db.insert_job(job)
+    db.set_score(job.id, 90, [])
+    db.reserve([job.id])
+    outbox = Outbox()
+    do_run(db, [FakeCollector("tum", [[job]])], outbox)
+    assert outbox.sent == []
 
 
 def test_partial_delivery_marks_only_delivered(db):

@@ -59,6 +59,7 @@ class TumHiwiCollector(Collector):
                 # Skip for now; the job is not stored, so the next run retries it.
                 failed += 1
                 self.log.warning("job page %s failed: %s", item["link"], exc)
+        self._listed = len(items)
         self.log.info("feed: %d items, %d new, %d pages failed", len(items), len(new), failed)
         return jobs
 

@@ -18,15 +18,15 @@ Runs at most every ``min_interval_hours``.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 from xml.etree import ElementTree
 
-from bs4 import BeautifulSoup
-
 from collectors.base import Collector
-from collectors.text import guess_employment_type, guess_language, html_to_text, mentions_remote, parse_date
+from collectors.jsonld import employment_type as _employment_type
+from collectors.jsonld import find_job_posting as _find_job_posting
+from collectors.jsonld import location as _location
+from collectors.text import guess_language, html_to_text, mentions_remote, parse_date
 from core.models import Job, make_job_id
 
 SITEMAP_URL = "https://jobs.sap.com/en/jobs/sitemap.xml"
@@ -38,7 +38,6 @@ DEFAULT_SLUG_PATTERN = (
     r"praktik\w*|part-time|teilzeit|hiwi)(?:-|$)"
 )
 _GERMAN_HINT = re.compile(r"working-student|werkstudent|praktik|-fmd-|-mwd-|-wmd-|germany|deutschland", re.I)
-_SCHEMA_TYPE = {"PART_TIME": "teilzeit", "INTERN": "praktikum", "FULL_TIME": "vollzeit"}
 
 
 class SapCollector(Collector):
@@ -59,6 +58,7 @@ class SapCollector(Collector):
 
     def fetch(self) -> list[Job]:
         candidates = self._candidates(self.get(SITEMAP_URL).text)
+        self._listed = len(candidates)
         new = [(job_id, url) for job_id, url in candidates if not self.is_known(make_job_id(self.name, job_id))]
         # German-market slugs first ("working-student-fmd-..."), so the per-run cap
         # spends its page fetches on the most relevant jobs.
@@ -103,12 +103,7 @@ class SapCollector(Collector):
             return None
         title = posting.get("title") or ""
         description = html_to_text(posting.get("description"))
-        schema_types = posting.get("employmentType") or []
-        if isinstance(schema_types, str):
-            schema_types = [schema_types]
-        employment_type = guess_employment_type(title) or next(
-            (_SCHEMA_TYPE[t] for t in schema_types if t in _SCHEMA_TYPE), None
-        )
+        employment_type = _employment_type(posting, title)
         remote = True if (posting.get("jobLocationType") == "TELECOMMUTE"
                           or mentions_remote(title)) else None
         return Job.create(
@@ -124,31 +119,3 @@ class SapCollector(Collector):
             url=posting.get("url") or url,
             posted_at=parse_date(posting.get("datePosted")),
         )
-
-
-def _find_job_posting(html: str) -> dict[str, Any] | None:
-    soup = BeautifulSoup(html, "html.parser")
-    for script in soup.find_all("script", type="application/ld+json"):
-        try:
-            data = json.loads(script.string or script.get_text() or "")
-        except json.JSONDecodeError:
-            continue
-        for item in data if isinstance(data, list) else [data]:
-            if isinstance(item, dict) and item.get("@type") == "JobPosting":
-                return item
-    return None
-
-
-def _location(value: Any) -> str:
-    places = value if isinstance(value, list) else [value] if value else []
-    names = []
-    for place in places:
-        if not isinstance(place, dict):
-            continue
-        address = place.get("address") or {}
-        name = place.get("name") or address.get("name") or ", ".join(
-            p for p in (address.get("addressLocality"), address.get("addressCountry")) if p
-        )
-        if name and name not in names:
-            names.append(name)
-    return "; ".join(names)

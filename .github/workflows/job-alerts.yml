@@ -12,12 +12,13 @@ on:
         type: boolean
         default: false
       force:
-        description: "Ignore per-source minimum intervals (SAP 6h, TUM 3h)"
+        description: "Ignore per-source minimum intervals (SAP 6h, TUM 3h, company sites 4-12h)"
         type: boolean
         default: false
 
 permissions:
   contents: read
+  actions: read     # lets the failure step look at the previous run
 
 # Never run two pipelines at the same time (that could send a job twice).
 concurrency:
@@ -81,3 +82,23 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
           python run.py "${args[@]}"
+
+      # run.py itself warns about broken sources (monitoring/). This step covers the case
+      # where the whole run fails (database down, bad secret, crash): one Telegram message
+      # when a run fails after a successful one, not one every 2 hours.
+      - name: Tell Telegram the run failed
+        if: failure() && env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # the run in progress is not "completed", so this is the run before it
+          previous=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow job-alerts.yml --status completed \
+                       --limit 1 --json conclusion --jq '.[0].conclusion' || echo unknown)
+          if [ "$previous" = "failure" ]; then
+            echo "Previous run failed too: already reported, not sending again."
+            exit 0
+          fi
+          curl -sS --fail -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=⚠️ Job alerts: the GitHub Actions run failed. Details: ${RUN_URL}"

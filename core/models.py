@@ -65,7 +65,7 @@ class Job:
             remote=remote,
             employment_type=employment_type,
             language=language,
-            description=(description or "")[:MAX_DESCRIPTION_CHARS],
+            description=fix_mojibake(description or "")[:MAX_DESCRIPTION_CHARS],
             url=url,
             posted_at=posted_at,
             fetched_at=fetched_at or utcnow(),
@@ -87,6 +87,7 @@ class StoredJob(Job):
     status: str = "new"
     duplicate_of: str | None = None
     scored_at: datetime | None = None
+    notify_attempted_at: datetime | None = None  # reserved for sending (see Database.reserve)
 
 
 # Descriptions are trimmed so one huge posting cannot bloat the database.
@@ -145,4 +146,50 @@ def normalise_key(title: str, company: str) -> str:
 
 
 def _clean(text: str | None) -> str:
-    return " ".join((text or "").split())
+    return " ".join(fix_mojibake(text or "").split())
+
+
+# UTF-8 text that was decoded as Latin-1/cp1252 somewhere upstream: "QualitÃ¤t" -> "Qualität".
+# A lead byte (Ã, Â, â as Latin-1) followed by a continuation byte (0x80-0xBF, shown as
+# Latin-1 or cp1252 characters).
+_CONT = "\\x80-\\xbf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
+_MOJIBAKE = re.compile(f"[ÃÂâ][{_CONT}]")
+_MOJIBAKE_RUN = re.compile(f"(?:[ÃÂâ][{_CONT}]{{1,2}})+")
+
+
+def _redecode(text: str) -> str | None:
+    for codec in ("cp1252", "latin-1"):
+        try:
+            return text.encode(codec).decode("utf-8")
+        except UnicodeError:
+            continue
+    return None
+
+
+def fix_mojibake(text: str) -> str:
+    """Repair double-encoded umlauts. Text without the tell-tale pattern is returned as is."""
+    if not text or not _MOJIBAKE.search(text):
+        return text
+    whole = _redecode(text)
+    if whole is not None:
+        return whole
+    # mixed text (some characters fine, some broken): repair piece by piece
+    return _MOJIBAKE_RUN.sub(lambda m: _redecode(m.group(0)) or m.group(0), text)
+
+
+def titles_match(a: str, b: str, min_prefix: int = 30) -> bool:
+    """Same normalised title, or one is a cut-off version of the other (some feeds cut at 60 chars)."""
+    a, b = normalise_title(a), normalise_title(b)
+    if a == b:
+        return True
+    short, long = sorted((a, b), key=len)
+    return len(short) >= min_prefix and long.startswith(short)
+
+
+def companies_match(a: str, b: str) -> bool:
+    """'Lidl Dienstleistung GmbH & Co. KG' ~ 'Lidl': same normalised name, or one starts with the other."""
+    a, b = normalise_company(a), normalise_company(b)
+    if not a or not b:
+        return False
+    short, long = sorted((a, b), key=len)
+    return long == short or long.startswith(short + " ")

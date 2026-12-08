@@ -13,9 +13,14 @@ Table ``jobs`` = the ``Job`` contract fields plus
   dedupe_key    normalised "title|company" for cross-source dedupe
   duplicate_of  id of an earlier job with the same dedupe_key (never notified)
   scored_at     when matching.score() last ran for this job (NULL = not yet)
+  notify_attempted_at  set just before the job is sent; with notified_at still NULL
+                it means "delivery unknown" (run crashed or Telegram did not answer),
+                and the job is not sent again (at most once, see run.notify_pending)
 
 Table ``source_runs`` remembers when each collector last ran, so slow / polite
 sources (SAP, TUM) are not fetched more often than they allow.
+Table ``run_log`` keeps one row per source and run (90 days) for monitoring.
+Table ``monitor_state`` remembers which warnings were sent (key/value).
 """
 
 from __future__ import annotations
@@ -30,14 +35,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from core.models import STATUSES, Job, StoredJob, utcnow
+from core.models import STATUSES, Job, StoredJob, companies_match, normalise_company, titles_match, utcnow
 
 log = logging.getLogger(__name__)
 
 DEFAULT_SQLITE_URL = "sqlite:///data/jobs.db"
 
 JOB_FIELDS = [f.name for f in fields(Job)]
-_TIMESTAMP_COLUMNS = {"posted_at", "fetched_at", "notified_at", "scored_at", "last_run_at"}
+_TIMESTAMP_COLUMNS = {"posted_at", "fetched_at", "notified_at", "scored_at", "last_run_at",
+                      "notify_attempted_at", "run_at"}
 
 
 def _schema(dialect: str) -> list[str]:
@@ -69,7 +75,8 @@ def _schema(dialect: str) -> list[str]:
             status          TEXT NOT NULL DEFAULT 'new' CHECK (status IN ({statuses})),
             dedupe_key      TEXT NOT NULL,
             duplicate_of    TEXT,
-            scored_at       {ts}
+            scored_at       {ts},
+            notify_attempted_at {ts}
         )
         """,
         "CREATE INDEX IF NOT EXISTS jobs_dedupe_key_idx ON jobs (dedupe_key)",
@@ -82,6 +89,23 @@ def _schema(dialect: str) -> list[str]:
             last_status  TEXT NOT NULL,
             last_count   INTEGER NOT NULL DEFAULT 0,
             last_error   TEXT
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS run_log (
+            source   TEXT NOT NULL,
+            run_at   {ts} NOT NULL,
+            status   TEXT NOT NULL,
+            found    INTEGER NOT NULL DEFAULT 0,
+            listed   INTEGER,
+            error    TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS run_log_source_idx ON run_log (source, run_at)",
+        """
+        CREATE TABLE IF NOT EXISTS monitor_state (
+            key    TEXT PRIMARY KEY,
+            value  TEXT NOT NULL
         )
         """,
     ]
@@ -178,7 +202,7 @@ class Database:
         # Add columns introduced after a database was first created.
         ts = "TIMESTAMPTZ" if self.dialect == "postgres" else "TEXT"
         existing = self._columns("jobs")
-        for column, sql_type in (("duplicate_of", "TEXT"), ("scored_at", ts)):
+        for column, sql_type in (("duplicate_of", "TEXT"), ("scored_at", ts), ("notify_attempted_at", ts)):
             if column not in existing:
                 self._execute(f"ALTER TABLE jobs ADD COLUMN {column} {sql_type}")
 
@@ -216,6 +240,28 @@ class Database:
             (dedupe_key, exclude_id or ""),
         )
         return rows[0]["id"] if rows else None
+
+    def find_similar(self, title: str, company: str, exclude_id: str | None = None,
+                     since: datetime | None = None) -> str | None:
+        """Id of an earlier job that is the same posting written slightly differently.
+
+        Catches what the exact dedupe_key misses: a title cut off by one source
+        ("... Qualität und Nachhalti") and a longer company name
+        ("Lidl Dienstleistung GmbH & Co. KG" vs "Lidl"). See core.models.titles_match.
+        """
+        words = normalise_company(company).split()
+        if not words:
+            return None
+        rows = self._rows(
+            "SELECT id, title, company FROM jobs WHERE duplicate_of IS NULL AND id <> ? "
+            "AND dedupe_key LIKE ? AND fetched_at >= ? ORDER BY fetched_at, id LIMIT 1000",
+            (exclude_id or "", f"%|{words[0]}%",
+             self._to_db(since or datetime(2000, 1, 1, tzinfo=timezone.utc), "fetched_at")),
+        )
+        for row in rows:
+            if titles_match(title, row["title"]) and companies_match(company, row["company"]):
+                return row["id"]
+        return None
 
     def insert_job(self, job: Job, duplicate_of: str | None = None) -> bool:
         """Insert a job. Returns False (and changes nothing) if its id already exists."""
@@ -272,13 +318,15 @@ class Database:
             """
             SELECT * FROM jobs j
             WHERE j.notified_at IS NULL
+              AND j.notify_attempted_at IS NULL
               AND j.duplicate_of IS NULL
               AND j.status = 'new'
               AND j.score IS NOT NULL AND j.score >= ?
               AND j.fetched_at >= ?
               AND NOT EXISTS (
                   SELECT 1 FROM jobs k
-                  WHERE k.dedupe_key = j.dedupe_key AND k.notified_at IS NOT NULL
+                  WHERE k.dedupe_key = j.dedupe_key
+                    AND (k.notified_at IS NOT NULL OR k.notify_attempted_at IS NOT NULL)
               )
             ORDER BY j.score DESC, j.fetched_at ASC, j.id ASC
             LIMIT ?
@@ -299,6 +347,28 @@ class Database:
             changed += max(cur.rowcount, 0)
         return changed
 
+    def reserve(self, job_ids: Iterable[str], when: datetime | None = None) -> None:
+        """Mark jobs as "about to be sent". Until released, they are never picked again."""
+        when_db = self._to_db(when or utcnow(), "notify_attempted_at")
+        for job_id in dict.fromkeys(job_ids):
+            self._execute("UPDATE jobs SET notify_attempted_at = ? WHERE id = ? AND notified_at IS NULL",
+                          (when_db, job_id))
+
+    def release(self, job_ids: Iterable[str]) -> None:
+        """Undo ``reserve`` for jobs known NOT to have been delivered, so they are retried."""
+        for job_id in dict.fromkeys(job_ids):
+            self._execute("UPDATE jobs SET notify_attempted_at = NULL WHERE id = ? AND notified_at IS NULL",
+                          (job_id,))
+
+    def unconfirmed(self, since: datetime) -> list[StoredJob]:
+        """Jobs whose delivery is unknown (reserved but never confirmed) since ``since``."""
+        rows = self._rows(
+            "SELECT * FROM jobs WHERE notify_attempted_at IS NOT NULL AND notified_at IS NULL "
+            "AND notify_attempted_at >= ? ORDER BY notify_attempted_at",
+            (self._to_db(since, "notify_attempted_at"),),
+        )
+        return [_stored_job(self._from_db(r)) for r in rows]
+
     def count_jobs(self) -> int:
         return int(self._rows("SELECT COUNT(*) AS n FROM jobs")[0]["n"])
 
@@ -317,8 +387,14 @@ class Database:
 
     def record_run(
         self, source: str, status: str, count: int = 0, error: str | None = None,
-        when: datetime | None = None,
+        when: datetime | None = None, listed: int | None = None,
     ) -> None:
+        when_db = self._to_db(when or utcnow(), "last_run_at")
+        error = (error or None) and error[:2000]
+        self._execute(
+            "INSERT INTO run_log (source, run_at, status, found, listed, error) VALUES (?, ?, ?, ?, ?, ?)",
+            (source, when_db, status, count, listed, error),
+        )
         self._execute(
             """
             INSERT INTO source_runs (source, last_run_at, last_status, last_count, last_error)
@@ -329,8 +405,48 @@ class Database:
                 last_count  = excluded.last_count,
                 last_error  = excluded.last_error
             """,
-            (source, self._to_db(when or utcnow(), "last_run_at"), status, count,
-             (error or None) and error[:2000]),
+            (source, when_db, status, count, error),
+        )
+
+    def recent_runs(self, source: str, limit: int = 10) -> list[dict[str, Any]]:
+        """The latest runs of ``source``, newest first."""
+        rows = self._rows(
+            "SELECT * FROM run_log WHERE source = ? ORDER BY run_at DESC LIMIT ?", (source, int(limit))
+        )
+        return [self._from_db(r) for r in rows]
+
+    def runs_since(self, since: datetime) -> list[dict[str, Any]]:
+        rows = self._rows("SELECT * FROM run_log WHERE run_at >= ? ORDER BY run_at",
+                          (self._to_db(since, "run_at"),))
+        return [self._from_db(r) for r in rows]
+
+    def prune_run_log(self, before: datetime) -> None:
+        self._execute("DELETE FROM run_log WHERE run_at < ?", (self._to_db(before, "run_at"),))
+
+    def jobs_since(self, since: datetime) -> list[dict[str, Any]]:
+        """source, notified_at and notify_attempted_at of jobs fetched or notified since ``since``."""
+        since_db = self._to_db(since, "fetched_at")
+        rows = self._rows(
+            "SELECT source, fetched_at, notified_at, notify_attempted_at, duplicate_of FROM jobs "
+            "WHERE fetched_at >= ? OR notified_at >= ?",
+            (since_db, since_db),
+        )
+        return [self._from_db(r) for r in rows]
+
+    # -- monitor state -----------------------------------------------------
+
+    def get_state(self, key: str) -> str | None:
+        rows = self._rows("SELECT value FROM monitor_state WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_state(self, key: str, value: str | None) -> None:
+        if value is None:
+            self._execute("DELETE FROM monitor_state WHERE key = ?", (key,))
+            return
+        self._execute(
+            "INSERT INTO monitor_state (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (key, value),
         )
 
 

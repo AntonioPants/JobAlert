@@ -8,13 +8,16 @@
 Guarantees:
   * one failing source never stops the others;
   * a job is notified at most once: by id, and by normalised title+company
-    across sources (a LinkedIn copy of an Arbeitsagentur job is not re-sent);
-  * a job is marked notified only after notify.send() reports it delivered,
-    so a failed send is retried on the next run.
+    across sources (a LinkedIn copy of an Arbeitsagentur job is not re-sent,
+    nor a copy whose title one source cut off);
+  * at most once even if a run crashes: jobs are reserved before sending; only
+    jobs notify.send() reports as NOT delivered are retried. Jobs whose delivery
+    is unknown are never re-sent; monitoring lists them in a Telegram warning.
 
 Interfaces expected from Agent B (see HANDOFF.md):
   matching.score(job, profile) -> (score, reasons) | score | None
   notify.send(jobs) -> list of delivered job ids | None (= all delivered)
+                       | {"delivered": [...], "unknown": [...]}
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from core.models import Job, StoredJob, utcnow
 log = logging.getLogger("run")
 
 DEFAULT_THRESHOLD = config.DEFAULT_THRESHOLD
+SIMILAR_DAYS = 90  # look this far back for the same job written differently
 
 
 @dataclass
@@ -58,6 +62,7 @@ class RunReport:
     duplicates: int = 0
     scored: int = 0
     notified: int = 0
+    unconfirmed: int = 0
     notify_error: str | None = None
 
 
@@ -112,6 +117,15 @@ def delivered_ids(result: Any, sent: Sequence[Job]) -> set[str]:
     raise TypeError(f"unsupported notify.send() result: {result!r}")
 
 
+def send_outcome(result: Any, sent: Sequence[Job]) -> tuple[set[str], set[str]]:
+    """(delivered ids, ids whose delivery is unknown) from notify.send()'s return value."""
+    if isinstance(result, dict):
+        delivered = delivered_ids(list(result.get("delivered") or []), sent)
+        unknown = delivered_ids(list(result.get("unknown") or []), sent) - delivered
+        return delivered, unknown
+    return delivered_ids(result, sent), set()
+
+
 # --- pipeline steps ---------------------------------------------------------
 
 def collect(
@@ -135,11 +149,12 @@ def collect(
             message = f"{type(exc).__name__}: {exc}"
             log.error("[%s] FAILED after %.1fs: %s", collector.name, seconds, message)
             log.debug("traceback", exc_info=True)
-            db.record_run(collector.name, "error", 0, message)
+            db.record_run(collector.name, "error", 0, message, listed=None)
             results.append(SourceResult(collector.name, "error", seconds=seconds, error=message))
             continue
         seconds = time.monotonic() - started
-        db.record_run(collector.name, "ok", len(found))
+        listed = collector.listed if collector.listed is not None else len(found)
+        db.record_run(collector.name, "ok", len(found), listed=listed)
         log.info("[%s] ok: %d jobs in %.1fs (%d requests)",
                  collector.name, len(found), seconds, collector.requests_made)
         results.append(SourceResult(collector.name, "ok", found=len(found), seconds=seconds))
@@ -162,7 +177,8 @@ def save_new(db: Database, jobs: Iterable[Job]) -> tuple[list[Job], int]:
     for job in unique.values():
         if job.id in known:
             continue
-        original = db.find_by_dedupe_key(job.dedupe_key, exclude_id=job.id)
+        original = db.find_by_dedupe_key(job.dedupe_key, exclude_id=job.id) or db.find_similar(
+            job.title, job.company, exclude_id=job.id, since=utcnow() - timedelta(days=SIMILAR_DAYS))
         if db.insert_job(job, duplicate_of=original):
             if original:
                 duplicates += 1
@@ -192,6 +208,7 @@ def score_jobs(db: Database, profile: dict[str, Any], score_fn: Callable[..., An
 def notify_pending(
     db: Database, *, send_fn: Callable[..., Any] | None, threshold: float,
     lookback_days: int, max_per_run: int, dry_run: bool = False,
+    report: RunReport | None = None,
 ) -> int:
     pending = db.pending_notifications(
         threshold, since=utcnow() - timedelta(days=lookback_days), limit=max_per_run
@@ -211,11 +228,25 @@ def notify_pending(
         for job in batch:
             log.info("   %.2f  %s | %s | %s", job.score or 0, job.title, job.company, job.url)
         return 0
-    result = send_fn(batch)
-    ids = delivered_ids(result, batch)
+    # Reserve first: if this process dies while sending, these jobs are not sent again.
+    db.reserve(job.id for job in batch)
+    try:
+        result = send_fn(batch)
+    except Exception:
+        if report is not None:
+            report.unconfirmed = len(batch)
+        log.error("notify.send() raised: delivery of %d jobs unknown; they will not be re-sent "
+                  "(monitoring lists them)", len(batch))
+        raise
+    ids, unknown = send_outcome(result, batch)
     db.mark_notified(ids)
-    if len(ids) < len(batch):
-        log.warning("notify: %d of %d delivered; the rest will be retried next run", len(ids), len(batch))
+    failed = {job.id for job in batch} - ids - unknown
+    db.release(failed)  # known not delivered: retry next run
+    if report is not None:
+        report.unconfirmed = len(unknown)
+    if failed or unknown:
+        log.warning("notify: %d of %d delivered, %d failed (retried next run), %d unknown (not re-sent)",
+                    len(ids), len(batch), len(failed), len(unknown))
     else:
         log.info("notify: %d jobs sent", len(ids))
     return len(ids)
@@ -236,7 +267,7 @@ def resolve_threshold(profile: dict[str, Any]) -> float:
 def run(
     *, db: Database, profile: dict[str, Any], collectors: list[Collector] | None = None,
     score_fn: Callable[..., Any] | None = None, send_fn: Callable[..., Any] | None = None,
-    force: bool = False, dry_run: bool = False,
+    force: bool = False, dry_run: bool = False, monitor: bool = False,
 ) -> RunReport:
     report = RunReport()
     db.init_schema()
@@ -259,11 +290,20 @@ def run(
     try:
         report.notified = notify_pending(
             db, send_fn=send_fn, threshold=resolve_threshold(profile), lookback_days=lookback,
-            max_per_run=config.max_per_run(profile), dry_run=dry_run,
+            max_per_run=config.max_per_run(profile), dry_run=dry_run, report=report,
         )
     except Exception as exc:
         report.notify_error = f"{type(exc).__name__}: {exc}"
-        log.error("notify FAILED (nothing marked as sent, will retry): %s", report.notify_error)
+        log.error("notify FAILED: %s", report.notify_error)
+
+    if monitor:
+        try:
+            from monitoring import after_run
+
+            after_run(db, report, collectors, dry_run=dry_run)
+        except Exception as exc:  # monitoring must never break the run itself
+            log.error("monitoring failed: %s: %s", type(exc).__name__, exc)
+            log.debug("traceback", exc_info=True)
     return report
 
 
@@ -273,7 +313,8 @@ def _github_summary(report: RunReport) -> None:
         status = r.status if not r.error else f"error: {r.error[:80]}"
         lines.append(f"| {r.name} | {status} | {r.found} | {r.new} | {r.seconds:.0f}s |")
     lines += ["", f"New jobs: **{report.new_jobs}**, duplicates: {report.duplicates}, "
-                  f"scored: {report.scored}, notified: **{report.notified}**"]
+                  f"scored: {report.scored}, notified: **{report.notified}**"
+                  + (f", delivery unknown: {report.unconfirmed}" if report.unconfirmed else "")]
     if report.notify_error:
         lines.append(f"\nNotify error: `{report.notify_error}`")
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -316,7 +357,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = run(
             db=db, profile=profile, collectors=collectors,
             score_fn=load_plugin("matching", "score"), send_fn=load_plugin("notify", "send"),
-            force=args.force, dry_run=args.dry_run,
+            force=args.force, dry_run=args.dry_run, monitor=True,
         )
     _github_summary(report)
 
