@@ -58,11 +58,6 @@ export function buildJobsQuery(filters: Filters, limit = 300): { text: string; v
   if (filters.source === SOURCES_EMAIL) where.push("source LIKE '%\\_email' ESCAPE '\\'");
   else if (filters.source) add("source = $?", filters.source);
 
-  const status = filters.status ?? "open";
-  if (status === "open") where.push("status IN ('new', 'saved')");
-  else if ((STATUSES as readonly string[]).includes(status)) add("status = $?", status);
-  // "all": no status filter
-
   if (filters.minScore !== undefined) add("score >= $?", filters.minScore);
 
   values.push(Math.max(1, Math.min(1000, Math.floor(limit))));
@@ -78,10 +73,9 @@ export function isStatus(value: unknown): value is Status {
   return typeof value === "string" && (STATUSES as readonly string[]).includes(value);
 }
 
-export function buildStatusUpdate(id: string, status: string): { text: string; values: unknown[] } {
-  if (!isStatus(status)) throw new Error(`invalid status: ${status}`);
-  if (!/^[0-9a-f]{20}$/.test(id)) throw new Error("invalid job id");
-  return { text: "UPDATE jobs SET status = $1 WHERE id = $2", values: [status, id] };
+export function matchesStatus(status: Status, filter: string): boolean {
+  if (filter === "open") return status === "new" || status === "saved";
+  return !isStatus(filter) || status === filter;
 }
 
 export function sourceLabel(source: string): string {

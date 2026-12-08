@@ -136,3 +136,15 @@ As agreed, "same job" = same normalised title + company. Chains posting identica
 (e.g. "Aushilfe (m/w/d)" at a supermarket chain in Heilbronn *and* Stuttgart) are treated as one job,
 so only the first one found is notified. If you'd rather include location in the key, tell me. It's a
 one-line change in `core/models.py`.
+
+## B (2026-12-08): dashboard status and notification delivery
+
+The dashboard only reads Postgres. Saved, Applied, and Dismissed are browser-local overrides
+of the stored status and do not change eligibility for notifications.
+
+The pipeline currently records an alert after Telegram confirms delivery. An interrupted run
+or a lost response after Telegram accepts the message can cause a repeat on the next run.
+For strict at-most-once delivery, the pipeline needs a durable reservation by normalized
+title and company before sending, with an explicit unknown-delivery state. Retry only when
+the prior attempt is known to have failed before delivery. This trades an occasional missed
+alert for the no-repeat guarantee when Telegram cannot confirm the outcome.

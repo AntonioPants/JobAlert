@@ -114,11 +114,14 @@ The rule-based score works on its own. Optionally Claude also rates each plausib
 ### Step 7 (optional): Dashboard (10 min)
 
 A web page listing all jobs by score, with filters (type, source, status, min score) and
-**Save / Applied / Dismiss** buttons. Dismissed jobs are never notified. Host it free on Vercel:
+**Save / Applied / Dismiss** buttons. These buttons save your status in the current browser.
+Statuses are specific to that browser and dashboard URL. They do not affect Telegram alerts.
+Host the dashboard on Vercel:
 
 1. <https://vercel.com> → **Add New → Project** → import your `job-alerts` repo.
 2. **Root Directory**: `web`. Framework: Next.js (detected).
-3. **Environment variables**: `DATABASE_URL` (same as step 3) and `DASHBOARD_PASSWORD` (choose one).
+3. **Environment variables**: `DATABASE_URL` (connect to the database from step 3 with a role that
+   has `SELECT` access to `jobs`) and `DASHBOARD_PASSWORD` (choose one).
 4. **Deploy**. Open the URL; the browser asks for a password (any username, your `DASHBOARD_PASSWORD`).
 
 Local: `cd web && npm install && DATABASE_URL=... DASHBOARD_PASSWORD=... npm run dev` (needs Postgres).

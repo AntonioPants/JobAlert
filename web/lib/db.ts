@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 
-import { buildJobsQuery, buildStatusUpdate, type Filters, type JobRow } from "./jobs";
+import { buildJobsQuery, type Filters, type JobRow } from "./jobs";
 
 // One pool per server process (reused across hot reloads in dev).
 const globalForPool = globalThis as unknown as { jobsPool?: Pool };
@@ -32,9 +32,4 @@ export async function listFacets(): Promise<{ types: string[]; sources: string[]
     pool().query<{ v: string }>("SELECT DISTINCT source AS v FROM jobs ORDER BY 1"),
   ]);
   return { types: types.rows.map((r) => r.v), sources: sources.rows.map((r) => r.v) };
-}
-
-export async function setStatus(id: string, status: string): Promise<void> {
-  const { text, values } = buildStatusUpdate(id, status);
-  await pool().query(text, values);
 }
