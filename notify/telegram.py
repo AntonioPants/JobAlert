@@ -10,6 +10,7 @@ import html
 import logging
 import os
 import time
+from urllib.parse import urlsplit
 from collections.abc import Sequence
 
 import requests
@@ -71,7 +72,7 @@ def format_digest(jobs: Sequence[Job]) -> list[str]:
     messages: list[str] = []
     current = header
     for _, entry in entries:
-        if len(current) + len(entry) + 2 > MAX_LEN:
+        if current.strip() != header.strip() and current and len(current) + len(entry) + 2 > MAX_LEN:
             messages.append(current.rstrip())
             current = ""
         current += entry + "\n\n"
@@ -80,51 +81,78 @@ def format_digest(jobs: Sequence[Job]) -> list[str]:
     return messages
 
 
-def _send_text(text: str, session: requests.Session) -> bool:
+def _application_buttons(jobs: Sequence[Job]) -> dict | None:
+    origin = os.environ.get("DASHBOARD_BASE_URL", "").strip().rstrip("/")
+    try:
+        parts = urlsplit(origin)
+        if parts.scheme != "https" or not parts.hostname or parts.path or parts.username or parts.password or parts.query or parts.fragment:
+            return None
+    except ValueError:
+        return None
+    prefix = "Application helper" if len(jobs) == 1 else "Apply"
+    return {"inline_keyboard": [
+        [{"text": prefix if len(jobs) == 1 else f"{prefix}: {job.title[:42]}",
+          "url": f"{origin}/jobs/{job.id}"}]
+        for job in jobs
+    ]}
+
+
+def _send_text(text: str, session: requests.Session, jobs: Sequence[Job]) -> bool | None:
+    """Return None when Telegram's delivery could not be confirmed."""
     token, chat = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
     payload = {"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
-    for attempt in range(3):
+    buttons = _application_buttons(jobs)
+    if buttons:
+        payload["reply_markup"] = buttons
+    for _ in range(3):
         try:
             resp = session.post(API.format(token=token), json=payload, timeout=20)
         except requests.RequestException as exc:
-            log.warning("Telegram request failed (%s), attempt %d", type(exc).__name__, attempt + 1)
-            time.sleep(2 ** attempt)
-            continue
+            log.warning("Telegram delivery is uncertain (%s)", type(exc).__name__)
+            return None
         if resp.status_code == 429:  # flood control: wait as told
-            wait = int((resp.json().get("parameters") or {}).get("retry_after", 5))
-            time.sleep(min(wait, 60))
+            try:
+                wait = int((resp.json().get("parameters") or {}).get("retry_after", 5))
+            except (TypeError, ValueError):
+                wait = 5
+            time.sleep(max(0, min(wait, 60)))
             continue
-        if resp.ok and resp.json().get("ok"):
-            return True
+        try:
+            result = resp.json()
+            if resp.ok and isinstance(result, dict) and result.get("ok") is True:
+                return True
+        except ValueError:
+            log.warning("Telegram returned an unreadable delivery response")
+            return None
         # never log the URL: it contains the bot token
-        log.error("Telegram rejected the message: HTTP %s %s", resp.status_code, resp.text[:300])
-        if 400 <= resp.status_code < 500:
+        log.error("Telegram returned HTTP %s", resp.status_code)
+        if 400 <= resp.status_code < 500 and resp.status_code != 408 and isinstance(result, dict) and result.get("ok") is False:
             return False
-        time.sleep(2 ** attempt)
+        return None
     return False
 
 
-def send(jobs: Sequence[Job], *, digest_over: int = 5, session: requests.Session | None = None) -> list[str]:
-    """Send jobs; returns the ids that were delivered."""
+def send(jobs: Sequence[Job], *, digest_over: int = 5, session: requests.Session | None = None) -> tuple[list[str], list[str]]:
+    """Return confirmed and unconfirmed delivery IDs."""
     if not jobs:
-        return []
+        return [], []
     session = session or requests.Session()
     delivered: list[str] = []
+    unknown: list[str] = []
     if len(jobs) <= digest_over:
-        for job in jobs:
-            if _send_text(format_job(job), session):
-                delivered.append(job.id)
+        messages = [(format_job(job), [job]) for job in jobs]
     else:
-        parts = format_digest(jobs)
-        # a job counts as delivered if the message part containing it went out
-        per_part: list[list[str]] = []
+        messages = []
         idx = 0
-        for part in parts:
-            n = part.count('<a href="')
-            per_part.append([j.id for j in jobs[idx: idx + n]])
-            idx += n
-        for part, ids in zip(parts, per_part):
-            if _send_text(part, session):
-                delivered.extend(ids)
+        for part in format_digest(jobs):
+            count = part.count('<a href="')
+            messages.append((part, list(jobs[idx: idx + count])))
+            idx += count
+    for text, chunk in messages:
+        result = _send_text(text, session, chunk)
+        if result is True:
+            delivered.extend(job.id for job in chunk)
+        elif result is None:
+            unknown.extend(job.id for job in chunk)
     log.info("telegram: %d of %d jobs delivered", len(delivered), len(jobs))
-    return delivered
+    return delivered, unknown

@@ -22,3 +22,7 @@ config/applicant.yaml
 # Node (dashboard)
 node_modules/
 .next/
+
+# Private application materials
+/config/applicant.yaml
+/assets/cv/

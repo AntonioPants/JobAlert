@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from core.models import Job
+from matching.feedback import weekly_adjustments
 
 WARN = "⚠"
 
@@ -120,10 +121,20 @@ def score(job: Job, profile: dict[str, Any]) -> tuple[float | None, list[str]]:
     if jt:
         reasons.append((tp, _TYPE_LABEL.get(jt, jt.capitalize())))
 
-    kw_points, hits = _keywords(title_l, all_l, matching.get("keywords") or {})
+    keywords = matching.get("keywords") or {}
+    terms = tuple(dict.fromkeys(str(term).lower() for level in ("strong", "normal") for term in keywords.get(level, [])))
+    weights = weekly_adjustments(terms)
+    kw_points, hits = _keywords(title_l, all_l, keywords, weights)
     points += kw_points
     if hits:
-        reasons.append((int(kw_points), "matches " + ", ".join(hits[:4])))
+        reasons.append((int(kw_points), "matches " + ", ".join(key.strip(" -") for key in hits[:4])))
+
+    for key in hits:
+        adjustment = weights.get(key, 0)
+        if adjustment > 0:
+            reasons.append((adjustment, f"weekly feedback: increased keyword weight for {key} (+{adjustment})"))
+        elif adjustment < 0:
+            warnings.append(f"{WARN} weekly feedback: reduced keyword weight for {key} ({adjustment})")
 
     if place_kind == "home":
         points += 20
@@ -185,23 +196,26 @@ _TYPE_LABEL = {
 }
 
 
-def _keywords(title_l: str, all_l: str, keywords: dict[str, list[str]]) -> tuple[float, list[str]]:
+def keyword_match(key: str, title_l: str, all_l: str) -> str | None:
+    if key in title_l:
+        return "title"
+    if len(key.strip(" -")) > 2 and key in all_l:
+        return "text"
+    return None
+
+
+def _keywords(title_l: str, all_l: str, keywords: dict[str, list[str]], adjustments: dict[str, int]) -> tuple[float, list[str]]:
     points = 0.0
     hits: list[str] = []
     weights = {"strong": (10, 4), "normal": (5, 2)}
     for level, (in_title, in_text) in weights.items():
         for kw in keywords.get(level, []):
             key = str(kw).lower()
-            title_only = len(key.strip(" -")) <= 2
-            if key in title_l:
-                points += in_title
-            elif not title_only and key in all_l:
-                points += in_text
-            else:
-                continue
-            label = key.strip(" -")
-            if label not in hits:
-                hits.append(label)
+            matched = keyword_match(key, title_l, all_l)
+            if matched and key not in hits:
+                base = in_title if matched == "title" else in_text
+                points += max(0, base + adjustments.get(key, 0))
+                hits.append(key)
     return min(points, 35.0), hits
 
 

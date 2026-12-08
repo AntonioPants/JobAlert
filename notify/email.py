@@ -39,9 +39,10 @@ def render(jobs: Sequence[Job]) -> str:
     return f'<table style="font-family:sans-serif;max-width:640px">{"".join(rows)}</table>'
 
 
-def send(jobs: Sequence[Job], *, session: requests.Session | None = None) -> list[str]:
+def send(jobs: Sequence[Job], *, session: requests.Session | None = None) -> tuple[list[str], list[str]]:
+    """Return confirmed and unconfirmed delivery IDs."""
     if not jobs:
-        return []
+        return [], []
     session = session or requests.Session()
     payload = {
         "from": os.environ.get("ALERT_EMAIL_FROM") or "Job alerts <onboarding@resend.dev>",
@@ -54,9 +55,11 @@ def send(jobs: Sequence[Job], *, session: requests.Session | None = None) -> lis
                             headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"})
     except requests.RequestException as exc:
         log.error("e-mail failed: %s", type(exc).__name__)
-        return []
-    if resp.ok:
+        return [], [job.id for job in jobs]
+    if 200 <= resp.status_code < 300:
         log.info("e-mail: %d jobs sent", len(jobs))
-        return [j.id for j in jobs]
-    log.error("Resend rejected the e-mail: HTTP %s %s", resp.status_code, resp.text[:300])
-    return []
+        return [job.id for job in jobs], []
+    log.error("Resend returned HTTP %s", resp.status_code)
+    if 400 <= resp.status_code < 500 and resp.status_code != 408:
+        return [], []
+    return [], [job.id for job in jobs]

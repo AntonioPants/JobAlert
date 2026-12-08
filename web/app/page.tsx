@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { JobList } from "./job-list";
 import { listFacets, listJobs } from "../lib/db";
 import { parseFilters, sourceLabel, STATUSES, type JobRow } from "../lib/jobs";
@@ -13,13 +14,14 @@ export default async function Page({ searchParams }: Props) {
   let error: string | null = null;
   try {
     [jobs, facets] = await Promise.all([listJobs(filters), listFacets()]);
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
+  } catch {
+    error = "Check the dashboard database connection and migration."
   }
 
   return (
     <main>
       <h1>Job alerts</h1>
+      <Link href="/applications">Application tracker</Link>
       <form className="filters" method="get">
         <label>
           Type
@@ -61,7 +63,7 @@ export default async function Page({ searchParams }: Props) {
       </form>
 
       {error && <p className="error">Could not load jobs: {error}</p>}
-      <JobList jobs={jobs} filter={filters.status ?? "open"} />
+      <JobList jobs={jobs} />
     </main>
   );
 }
