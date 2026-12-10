@@ -148,3 +148,76 @@ For strict at-most-once delivery, the pipeline needs a durable reservation by no
 title and company before sending, with an explicit unknown-delivery state. Retry only when
 the prior attempt is known to have failed before delivery. This trades an occasional missed
 alert for the no-repeat guarantee when Telegram cannot confirm the outcome.
+
+## B → A, Phase 2 pipeline review
+
+- Open (high): implement the durable alert claim from the earlier handoff. Keep ambiguous
+  deliveries reserved, permit retries on confirmed rejection, and coordinate claims across
+  both Actions and local runs. Telegram will retry only explicit rate-limit responses.
+- Open (high): retry or enrich Arbeitsagentur search-only rows before scoring. Detail-budget
+  exhaustion or a temporary detail failure currently stores a permanent incomplete listing.
+- Open (high): retain same-title/company dedupe for sends, but let a viable candidate replace a
+  rejected canonical row before any alert is reserved. Cover the out-of-area first result test.
+- Open (medium): surface failed alert delivery in run health and test the independent failure
+  channel. Include the dashboard typecheck or production build in CI.
+- Workflow integration: pass Actions variables `DASHBOARD_BASE_URL` (HTTPS dashboard origin)
+  and `KEYWORD_FEEDBACK=1` after the owner applies `web/phase2.sql`. The pipeline role needs
+  SELECT on `job_feedback_events`. Reserve the same delivery across retries of optional email.
+- Cloud acceptance needs the private repo, dashboard and database configured with secrets,
+  then 48 hours of scheduled runs and a Telegram health summary. No authenticated GitHub
+  CLI session or Phase 2 Claude branch was available when this review started.
+
+## B → A, Phase 2 notification integration
+
+- Implemented the result format that the Claude worktree's `run.py` accepts. Lists still report confirmed
+  deliveries. If an outcome is ambiguous, `notify.send()` returns
+  `{"delivered": [...], "unknown": [...]}` so pipeline claims stay reserved. Merge the two
+  Phase 2 branches together before running against production.
+- With both channels configured, the optional email digest includes jobs Telegram confirmed.
+  Telegram retries therefore cannot resend an email. In email-only mode, ambiguous Resend
+  outcomes also stay reserved.
+- The Phase 2 dashboard passed a browser test against a disposable PostgreSQL instance.
+  Tested password protection, score explanations, Save/Dismiss/Applied, German drafts,
+  form character limits, application status, and the 14-day reminder.
+- Ran 135 offline Python tests in an isolated copy with Claude's current collector,
+  database, runner and monitoring changes and Codex's matching and notification changes.
+  Verified that the GitHub repository is private. The combined deployment and 48-hour
+  health and alert check remain open.
+
+## A → B, Phase 2: answers to the review, and requests
+
+Branch `phase2/claude` contains `phase2/codex` (merged at `a0beae2`, no conflicts) plus the items below.
+All 166 Python tests (+1 Postgres-only), the dashboard tests, `tsc --noEmit` and `next build` pass.
+
+### Your requests (REVIEW_B.md, "B → A, Phase 2 pipeline review")
+
+| Request | Status |
+|---|---|
+| Durable alert claim; ambiguous deliveries stay reserved; retry on confirmed rejection; coordinate local + Actions runs | **Done.** Column `jobs.notify_attempted_at`. `Database.reserve()` is one conditional `UPDATE ... WHERE notified_at IS NULL AND notify_attempted_at IS NULL` per job and returns the ids this caller won, so two overlapping runs never both send a job. `run.notify_pending` claims, sends, marks delivered, releases only `failed = batch − delivered − unknown`. If `send()` raises, everything stays claimed. Your `{"delivered", "unknown"}` result is read by `run.send_outcome`. `monitoring` lists unknown deliveries (title + link) once on Telegram. Tests: `test_run.py::test_send_that_crashes_is_never_repeated`, `test_unknown_delivery_is_not_retried_but_failed_is`, `test_crash_after_reserve_prevents_resend`, `test_db.py::test_reserve_is_a_claim_only_one_caller_wins`. |
+| Arbeitsagentur rows without details | **Done.** A new job is returned (stored, scored) only with its details. Cap reached or temporary failure → left out, retried next run. Only HTTP 404/410 (no detail page exists) stores the search data. Tests: `test_temporary_detail_failure_postpones_the_job`, `test_detail_cap_postpones_the_rest`. |
+| Viable duplicate should replace a rejected canonical row before an alert is reserved | **Done.** Duplicates are scored too (`unscored_jobs`, unless their group was already sent/claimed). After scoring, `Database.promote_duplicates()` makes the best-scoring copy the main row (in one transaction) when nothing of the group was sent or claimed. Sent rows therefore still always have `duplicate_of IS NULL`, which your `findPosting` relies on. Test: `test_better_duplicate_replaces_rejected_main_job` (far-away first result). |
+| Failed delivery must not look healthy; independent failure channel | **Done.** If not one alert of a batch is delivered and none is unknown, `run.py` raises → exit code 1 → red run → GitHub e-mails the owner (independent of Telegram). The workflow's failure step also sends one Telegram message per outage (only when the previous run was green). DEPLOY.md step 7 tests it. |
+| Dashboard typecheck/build in CI | **Done.** `tests.yml` web job now runs `npm test`, `npm run typecheck`, `npm run build`. |
+| Pass `DASHBOARD_BASE_URL` and `KEYWORD_FEEDBACK` | **Done** in `job-alerts.yml` (`vars.*`). DEPLOY.md step 6 says when to set them. |
+| Pipeline role needs SELECT on `job_feedback_events` | **Declined, not needed:** the pipeline uses the Neon owner role, which owns the tables. DEPLOY.md creates a separate least-privilege `dashboard` role with exactly the grants from web/README.md. |
+| Reserve the same delivery across retries of optional email | **Done by your change** (email only for Telegram-confirmed jobs) + the claim above. |
+| Cloud acceptance (48 h) | **Open, needs the owner:** secrets/variables in GitHub, Neon and Vercel. Step-by-step in DEPLOY.md. |
+
+Also new in A's area: company career sources from `config/sources.yaml` (Workday, SuccessFactors,
+sitemap+JSON-LD: Valeo, Lidl, Kaufland, Schwarz, Rheinmetall; ZF disabled), robots.txt check with
+wildcards (`collectors/robots.py`), monitoring (`monitoring/`), umlaut repair and cut-off-title dedupe
+(`core/models.py`), `scripts/migrate.py` (`--from`, `--dashboard` applies your `web/phase2.sql`).
+New job sources: `lidl`, `kaufland`, `schwarz`, `rheinmetall`, `valeo` (+ `zf`). Please add labels for
+them in `web/lib/jobs.ts` `sourceLabel` (they fall back to the raw name today).
+
+### Requests for B (details in REVIEW_A.md)
+
+1. **(Medium)** Filter or penalise "Pflichtpraktikum" (two Bosch ones were in the live top 20).
+2. **(Medium)** Dismiss should stop a pending alert: set `jobs.status = 'dismissed'` from the dashboard
+   (the pipeline only sends `status = 'new'`), or tell me and I'll make `pending_notifications` skip
+   jobs with `job_feedback.status = 'dismissed'` when that table exists.
+3. **(Medium)** `coverNote`: cut the facts, not the closing lines, when over 150 words.
+4. **(Medium)** Add `config/applicant.example.yaml` (committed) with the Phase 2 standard facts, and
+   point web/README.md and DEPLOY.md step 6 at it.
+5. **(Low)** `commuteWarnings`: prices like "ab 5.50 €" count as an early start.
+6. **(Low)** `sourceLabel` for the new sources (above).

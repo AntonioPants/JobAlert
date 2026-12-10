@@ -121,12 +121,33 @@ def test_all_queries_failing_raises(session):
 
 
 @responses.activate
-def test_failed_detail_keeps_search_data(session):
+def test_job_without_detail_page_keeps_search_data(session):
     responses.get(SEARCH_URL, json=STUTTGART)
     for job in STUTTGART["ergebnisliste"]:
         responses.get(detail_url(job["referenznummer"]), status=404)
     jobs = collector(session).fetch()
     assert len(jobs) == 4 and all(j.description == "" for j in jobs)
+
+
+@responses.activate
+def test_temporary_detail_failure_postpones_the_job(session):
+    """A new job is not stored without its description; the next run tries again."""
+    responses.get(SEARCH_URL, json=STUTTGART)
+    refnrs = [j["referenznummer"] for j in STUTTGART["ergebnisliste"]]
+    add_details(responses, refnrs[1:])
+    responses.get(detail_url(refnrs[0]), status=503)
+    jobs = collector(session).fetch()
+    assert sorted(j.source_job_id for j in jobs) == sorted(refnrs[1:])
+
+
+@responses.activate
+def test_detail_cap_postpones_the_rest(session):
+    responses.get(SEARCH_URL, json=STUTTGART)
+    add_details(responses, [j["referenznummer"] for j in STUTTGART["ergebnisliste"]])
+    c = collector(session, max_details=2)
+    jobs = c.fetch()
+    assert len(jobs) == 2 and all(j.description is not None for j in jobs)
+    assert c.listed == 4  # monitoring still sees what the source listed
 
 
 @responses.activate

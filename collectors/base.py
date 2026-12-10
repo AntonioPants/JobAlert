@@ -13,14 +13,17 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from collectors import robots
 from core.models import Job
 
 DEFAULT_TIMEOUT = (10, 30)  # (connect, read) seconds
+AGENT_TOKEN = "personal-job-alerts"  # product token of our User-Agent, matched in robots.txt
 
 
 def user_agent() -> str:
@@ -81,15 +84,56 @@ class Collector(ABC):
         self._last_request = 0.0
         self.requests_made = 0
 
+    # Set True to check robots.txt before every request (cached per host and run).
+    check_robots: bool = False
+    # False for sources where 0 results is normal (e.g. the e-mail inbox), so
+    # monitoring does not warn about an empty result.
+    expect_results: bool = True
+
     @abstractmethod
     def fetch(self) -> list[Job]:
         """Return the jobs currently listed by this source."""
 
-    def get(self, url: str, **kwargs: Any) -> requests.Response:
-        """GET with timeout, retries (via session), a polite delay, and raise_for_status."""
+    @property
+    def listed(self) -> int | None:
+        """How many postings the source listed in the last fetch, known or not.
+
+        Monitoring uses it to spot a source that suddenly returns nothing. Collectors
+        that skip already-known jobs set ``self._listed``; None means "use len(fetch())".
+        """
+        return getattr(self, "_listed", None)
+
+    def allowed(self, url: str) -> bool:
+        """True if robots.txt of the URL's host lets us fetch it (fails closed on errors)."""
+        parts = urlsplit(url)
+        host = f"{parts.scheme}://{parts.netloc}"
+        cache: dict[str, robots.Rules] = self.__dict__.setdefault("_robots", {})
+        if host not in cache:
+            try:
+                resp = self.session.get(f"{host}/robots.txt", timeout=self.timeout)
+                self.requests_made += 1
+            except requests.RequestException as exc:
+                raise RobotsError(f"could not read {host}/robots.txt: {exc}") from exc
+            if resp.status_code in (401, 403):
+                cache[host] = robots.Rules(disallow_all=True)
+            elif resp.status_code >= 500:  # RFC 9309: server error -> assume all disallowed
+                raise RobotsError(f"{host}/robots.txt: HTTP {resp.status_code}")
+            elif resp.status_code >= 400:
+                cache[host] = robots.Rules(allow_all=True)   # no robots.txt: everything allowed
+            else:
+                cache[host] = robots.parse(resp.text, AGENT_TOKEN)
+        return cache[host].can_fetch(url)
+
+    def _before_request(self, url: str) -> None:
+        if self.check_robots and not self.allowed(url):
+            raise RobotsError(f"robots.txt disallows {url}")
         wait = self.request_delay - (time.monotonic() - self._last_request)
         if wait > 0 and self.requests_made:
             time.sleep(wait)
+
+    def get(self, url: str, **kwargs: Any) -> requests.Response:
+        """GET with timeout, retries (via session), a polite delay, and raise_for_status."""
+        self._before_request(url)
         kwargs.setdefault("timeout", self.timeout)
         try:
             response = self.session.get(url, **kwargs)
@@ -98,3 +142,33 @@ class Collector(ABC):
             self.requests_made += 1
         response.raise_for_status()
         return response
+
+    def post_json(self, url: str, payload: Any, **kwargs: Any) -> Any:
+        """POST a JSON body (for search APIs like Workday's) and return the parsed JSON.
+
+        Retried here on 429/5xx and network errors, because the session only
+        retries GET. Search POSTs are read-only, so a retry is safe.
+        """
+        kwargs.setdefault("timeout", self.timeout)
+        last_error: Exception | None = None
+        for attempt in range(3):
+            self._before_request(url)
+            try:
+                response = self.session.post(url, json=payload, **kwargs)
+            except requests.RequestException as exc:
+                last_error = exc
+            else:
+                if response.status_code not in (429, 500, 502, 503, 504):
+                    response.raise_for_status()
+                    return response.json()
+                last_error = requests.HTTPError(f"HTTP {response.status_code} for {url}", response=response)
+            finally:
+                self._last_request = time.monotonic()
+                self.requests_made += 1
+            time.sleep(2.0 * 2 ** attempt)
+        assert last_error is not None
+        raise last_error
+
+
+class RobotsError(RuntimeError):
+    """robots.txt forbids the request, or could not be read."""

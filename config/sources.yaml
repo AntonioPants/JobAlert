@@ -1,0 +1,77 @@
+# Company career sites. Adding a company here needs no code (see collectors/career_sites.py).
+#
+# Every site is checked against its robots.txt on each run; a disallowed URL is never fetched.
+# Only student-type jobs are kept (Werkstudent, Praktikum, Aushilfe, Minijob, intern, ...),
+# and job pages are fetched only for jobs that are not in the database yet.
+#
+# Options for every entry:
+#   name                 short id, letters/digits/_ only; becomes the job "source" (must be unique)
+#   company              company name shown in alerts
+#   enabled              false = skip this entry (default true)
+#   max_details          job pages fetched per run at most (default 30); the rest follow next run
+#   request_delay        seconds between requests (default 2; Workday 1.5)
+#   min_interval_hours   run this source at most every N hours (default 6)
+#
+# Towns: jobs are kept when their town is in locations.home / locations.reachable /
+# locations.places of config/profile.yaml (for sites that show the town in the URL or list).
+
+# --- Workday ------------------------------------------------------------------------
+# url = the career site as it opens in your browser, e.g. https://valeo.wd3.myworkdayjobs.com/valeo_jobs
+# Optional: terms (search words; default Werkstudent, Working Student, Praktikum, Intern, Student),
+#           tenant (if it differs from the first part of the host name), max_pages (default 5).
+workday:
+  - name: valeo
+    company: Valeo
+    url: https://valeo.wd3.myworkdayjobs.com/valeo_jobs   # Bietigheim-Bissingen site
+
+# --- SAP SuccessFactors -------------------------------------------------------------
+# Career sites at jobs.<company>.com with /job/<Town>-<Title>/<number>/ links.
+# url = the start page of the career site. Optional: job_url (regex for job links).
+successfactors:
+  - name: zf
+    company: ZF
+    url: https://jobs.zf.com
+    enabled: false      # works, but ZF had no student jobs in reachable towns (Dec 2026): example entry
+
+# --- Sitemap + JSON-LD --------------------------------------------------------------
+# For sites that list their job pages in a sitemap and mark them up with schema.org JobPosting.
+#   sitemap / sitemaps   sitemap URL(s); sitemap indexes are followed
+#   child_sitemaps       regex on the path: in a sitemap index, follow only matching child sitemaps
+#   job_url              regex a job link must match; a group named "id" gives the job number
+#   place_in_slug        true = keep only links that contain a reachable town (e.g. ...-heilbronn-412509)
+#   company_from_page    true = use the employer named on the job page (e.g. a subsidiary)
+#   default_town         town to use when the page gives only a postcode
+#   include / exclude    regexes on the link text, replacing the default student-job filters
+sitemap:
+  - name: lidl
+    company: Lidl
+    sitemap: https://jobs.lidl.de/sitemap.xml
+    child_sitemaps: jobs
+    job_url: '^https://jobs\.lidl\.de/jobs/[^/?#]+-(?P<id>\d+)$'
+    place_in_slug: true
+    company_from_page: true
+    min_interval_hours: 4
+
+  - name: kaufland
+    company: Kaufland
+    sitemap: https://jobs.kaufland.de/sitemap.xml
+    child_sitemaps: jobs
+    job_url: '^https://jobs\.kaufland\.de/jobs/[^/?#]+-(?P<id>\d+)$'
+    place_in_slug: true
+    company_from_page: true
+    min_interval_hours: 4
+
+  - name: schwarz
+    company: Schwarz Gruppe          # Schwarz Digits, Schwarz IT, Schwarz Corporate Solutions, ...
+    sitemap: https://jobs.schwarz/sitemap/jobs.xml
+    job_url: '^https://jobs\.schwarz/jobsearch/[^?#]+-(?P<id>[A-Z]{2}\d+)$'
+    company_from_page: true
+    default_town: Neckarsulm         # pages give only the postcode (74172 = Neckarsulm)
+    min_interval_hours: 6
+
+  - name: rheinmetall
+    company: Rheinmetall
+    sitemap: https://www.rheinmetall.com/sitemap.site_1.xml   # ~5 MB, so only every 12 hours
+    job_url: '^https://www\.rheinmetall\.com/de/job/[^/]+/(?P<id>\d+)$'
+    company_from_page: true          # e.g. "KS Kolbenschmidt GmbH" in Neckarsulm
+    min_interval_hours: 12

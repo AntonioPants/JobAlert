@@ -58,3 +58,5 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
           npm test --if-present
+          npm run typecheck --if-present
+          npm run build    # checks server actions and App Router routes

@@ -94,7 +94,51 @@ def test_unscored_jobs(db):
     db.insert_job(b)
     db.insert_job(c, duplicate_of=a.id)
     db.set_score(a.id, None, ["rejected"])  # rejected still counts as scored
+    # c is a duplicate, but its main job was not sent: it is scored, it may fit better
+    assert [j.id for j in db.unscored_jobs(utcnow() - timedelta(days=1))] == [b.id, c.id]
+    db.reserve([a.id])
     assert [j.id for j in db.unscored_jobs(utcnow() - timedelta(days=1))] == [b.id]
+
+
+def test_reserve_is_a_claim_only_one_caller_wins(db):
+    job = make_job(source_job_id="1")
+    db.insert_job(job)
+    assert db.reserve([job.id]) == {job.id}
+    assert db.reserve([job.id]) == set()   # a second (overlapping) run gets nothing
+    db.release([job.id])
+    assert db.reserve([job.id]) == {job.id}
+
+
+def test_better_duplicate_replaces_rejected_main_job(db):
+    far = make_job(source="arbeitsagentur", source_job_id="1", title="Aushilfe (m/w/d)",
+                   company="Markt GmbH", location="Hamburg")
+    near = make_job(source="kaufland", source_job_id="2", title="Aushilfe (m/w/d)",
+                    company="Markt", location="Heilbronn")
+    other = make_job(source="lidl", source_job_id="3", title="Aushilfe", company="Markt", location="Essen")
+    db.insert_job(far)
+    db.insert_job(near, duplicate_of=far.id)
+    db.insert_job(other, duplicate_of=far.id)
+    db.set_score(far.id, None, ["too far"])
+    db.set_score(near.id, 70, [])
+    db.set_score(other.id, None, ["too far"])
+    assert db.promote_duplicates() == 1
+    assert db.get_job(near.id).duplicate_of is None
+    assert db.get_job(far.id).duplicate_of == near.id
+    assert db.get_job(other.id).duplicate_of == near.id
+    pending = db.pending_notifications(50, utcnow() - timedelta(days=7))
+    assert [j.id for j in pending] == [near.id]
+    assert db.promote_duplicates() == 0
+
+
+def test_no_promotion_once_the_group_was_sent(db):
+    first = make_job(source_job_id="1", title="Werkstudent IT")
+    second = make_job(source="lidl", source_job_id="2", title="Werkstudent IT")
+    db.insert_job(first)
+    db.insert_job(second, duplicate_of=first.id)
+    db.set_score(first.id, 55, [])
+    db.mark_notified([first.id])
+    db.set_score(second.id, 90, [])
+    assert db.promote_duplicates() == 0
 
 
 def test_set_status_validates(db):

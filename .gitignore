@@ -13,6 +13,13 @@ data/
 .env.*
 !.env.example
 
+# Never commit PDFs (CVs live in assets/cv/, ignored below)
+*.pdf
+
 # Node (dashboard)
 node_modules/
 .next/
+
+# Private application materials
+/config/applicant.yaml
+/assets/cv/

@@ -1,0 +1,7 @@
+Sitemap: https://valeo.wd3.myworkdayjobs.com/valeo_jobs/siteMap.xml
+Sitemap: https://valeo.wd3.myworkdayjobs.com/Spheros_jobs/siteMap.xml
+
+User-agent: *
+Allow: /valeo_jobs/
+Allow: /Spheros_jobs/
+Disallow: /refreshFacet/

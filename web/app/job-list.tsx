@@ -1,15 +1,6 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import { isStatus, matchesStatus, sourceLabel, type JobRow, type Status } from "../lib/jobs";
-
-const STORAGE_KEY = "job-alerts:statuses";
-
-const ACTIONS: { status: JobRow["status"]; label: string }[] = [
-  { status: "saved", label: "Save" },
-  { status: "applied", label: "Applied" },
-  { status: "dismissed", label: "Dismiss" },
-];
+import Link from "next/link";
+import { updateFeedback } from "./actions";
+import { sourceLabel, type JobRow } from "../lib/jobs";
 
 function formatDate(value: Date | null): string {
   return value ? new Date(value).toLocaleDateString("de-DE") : "–";
@@ -22,45 +13,16 @@ function scoreClass(score: number | null): string {
   return "score low";
 }
 
-export function JobList({ jobs, filter }: { jobs: JobRow[]; filter: string }) {
-  const [statuses, setStatuses] = useState<Record<string, Status>>({});
-  const [storageError, setStorageError] = useState(false);
-
-  useEffect(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-      if (stored && typeof stored === "object") {
-        setStatuses(Object.fromEntries(
-          Object.entries(stored).filter((entry): entry is [string, Status] => isStatus(entry[1])),
-        ));
-      }
-    } catch {
-      setStorageError(true);
-    }
-  }, []);
-
-  function updateStatus(id: string, status: Status) {
-    const next = { ...statuses, [id]: status };
-    setStatuses(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setStorageError(false);
-    } catch {
-      setStorageError(true);
-    }
-  }
-
-  const visibleJobs = jobs
-    .map((job) => ({ ...job, status: statuses[job.id] ?? job.status }))
-    .filter((job) => matchesStatus(job.status, filter));
-
+export function JobList({ jobs }: { jobs: JobRow[] }) {
   return (
     <>
-      {storageError && <p role="status">Browser storage is unavailable or unreadable. Status changes may be lost when you reload.</p>}
-      <p className="count">{visibleJobs.length} jobs</p>
+      <p className="count">{jobs.length} jobs</p>
 
       <ul className="jobs">
-        {visibleJobs.map((job) => (
+        {jobs.map((job) => {
+          const reasons = job.match_reasons.filter((reason) => !reason.startsWith("\u26a0") && !reason.startsWith("dropped:"));
+          const warnings = job.match_reasons.filter((reason) => reason.startsWith("\u26a0") || reason.startsWith("dropped:"));
+          return (
           <li key={job.id} className={`job status-${job.status}`}>
             <div className={scoreClass(job.score)}>{job.score === null ? "–" : Math.round(job.score)}</div>
             <div className="body">
@@ -71,24 +33,29 @@ export function JobList({ jobs, filter }: { jobs: JobRow[]; filter: string }) {
                 {sourceLabel(job.source)} · found {formatDate(job.fetched_at)}
                 {job.notified_at ? " · 📨 sent" : ""}
               </div>
-              {job.match_reasons?.length > 0 && (
-                <ul className="reasons">
-                  {job.match_reasons.slice(0, 5).map((r) => (
-                    <li key={r} className={r.startsWith("⚠") ? "warn" : ""}>{r}</li>
-                  ))}
-                </ul>
-              )}
+              <details>
+                <summary>Why this matched</summary>
+                {reasons.length ? <ul className="reasons">{reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : <p>No positive reasons recorded.</p>}
+              </details>
+              <details>
+                <summary>Why the score is lower</summary>
+                {warnings.length ? <ul className="reasons">{warnings.map((reason, index) => <li key={index} className="warn">{reason}</li>)}</ul> : <p>No penalties or warnings recorded.</p>}
+              </details>
             </div>
             <div className="actions">
               <span className="badge">{job.status}</span>
-              {ACTIONS.filter((a) => a.status !== job.status).map((a) => (
-                <button key={a.status} type="button" onClick={() => updateStatus(job.id, a.status)}>
-                  {a.label}
-                </button>
+              <Link href={`/jobs/${job.id}`}>Application helper</Link>
+              <Link href={`/jobs/${job.id}#record-application`}>Applied</Link>
+              {(["saved", "dismissed"] as const).filter((status) => status !== job.status).map((status) => (
+                <form key={status} action={updateFeedback}>
+                  <input type="hidden" name="id" value={job.id} />
+                  <button name="status" value={status}>{status === "saved" ? "Save" : "Dismiss"}</button>
+                </form>
               ))}
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </>
   );

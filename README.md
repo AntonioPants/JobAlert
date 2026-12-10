@@ -2,22 +2,28 @@
 
 A small personal job alert. Every 2 hours it checks several job sources, keeps new jobs
 that fit the profile in `config/profile.yaml`, and sends a **Telegram message** with the link.
-No job is sent twice.
+No job is sent twice, even if a run is interrupted while sending (see "Never twice" below).
+It warns you on Telegram when a source breaks and sends a weekly "still alive" summary.
+
+**Putting it in the cloud: follow [DEPLOY.md](DEPLOY.md)** (database, GitHub secrets, dashboard,
+monitoring, 48-hour check). The application helper in the dashboard is set up in [web/README.md](web/README.md).
 
 ```
  GitHub Actions (every 2 h)
         │
         ▼
  run.py ── collectors/ ──► Arbeitsagentur API · SAP careers · TUM job portal · LinkedIn/Indeed alert e-mails
-        │                                                              (read from your Gmail label)
+        │                  (read from your Gmail label) · company sites from config/sources.yaml
+        │                  (Lidl, Kaufland, Schwarz Group, Rheinmetall, Valeo/Workday, ...)
         ├─ dedupe + save ──► Postgres (Neon / Supabase)  ◄── web/ dashboard (optional)
         ├─ matching.score(job, profile)
-        └─ notify.send(jobs) ──► Telegram (and optional e-mail)
+        ├─ notify.send(jobs) ──► Telegram (and optional e-mail)
+        └─ monitoring ──► Telegram warnings + weekly health summary
 ```
 
 | Part | Files |
 |---|---|
-| Collecting, database, scheduling | `core/`, `collectors/`, `run.py`, `.github/workflows/` |
+| Collecting, database, scheduling, monitoring | `core/`, `collectors/`, `config/sources.yaml`, `monitoring/`, `scripts/`, `run.py`, `.github/workflows/` |
 | Scoring, notifications, profile | `matching/`, `notify/`, `config/profile.yaml` |
 | Dashboard (optional) | `web/` (Next.js) |
 
@@ -29,7 +35,7 @@ You need: a GitHub account, Telegram on your phone, and (optional) a Gmail accou
 
 ### Step 1: Put the code on GitHub (5 min)
 
-1. On github.com click **New repository**, name it `job-alerts`, and leave it empty (no README).
+1. On github.com click **New repository**, name it `job-alerts`, set visibility to **Private**, and leave it empty (no README).
    * **Private** repos get 2,000 free Actions minutes a month. One run takes about 1–2 minutes, so
      12 runs a day is roughly 400–700 minutes a month. That fits.
 2. In a terminal inside this folder:
@@ -113,15 +119,13 @@ The rule-based score works on its own. Optionally Claude also rates each plausib
 
 ### Step 7 (optional): Dashboard (10 min)
 
-A web page listing all jobs by score, with filters (type, source, status, min score) and
-**Save / Applied / Dismiss** buttons. These buttons save your status in the current browser.
-Statuses are specific to that browser and dashboard URL. They do not affect Telegram alerts.
+A web page listing jobs by score with filters and application tools. Follow the [Phase 2 setup](web/README.md) to create the feedback and tracker tables before deploying.
 Host the dashboard on Vercel:
 
 1. <https://vercel.com> → **Add New → Project** → import your `job-alerts` repo.
 2. **Root Directory**: `web`. Framework: Next.js (detected).
 3. **Environment variables**: `DATABASE_URL` (connect to the database from step 3 with a role that
-   has `SELECT` access to `jobs`) and `DASHBOARD_PASSWORD` (choose one).
+   has the permissions described in the Phase 2 setup) and `DASHBOARD_PASSWORD` (choose one).
 4. **Deploy**. Open the URL; the browser asks for a password (any username, your `DASHBOARD_PASSWORD`).
 
 Local: `cd web && npm install && DATABASE_URL=... DASHBOARD_PASSWORD=... npm run dev` (needs Postgres).
@@ -167,20 +171,61 @@ cd web && npm install && npm test   # dashboard tests
 | **SAP** (jobs.sap.com) | **No RSS feed and no public JSON search.** The search page is a Next.js app that loads results in the browser (its HTML has no jobs). The postings come from SmartRecruiters, but `api.smartrecruiters.com/robots.txt` blocks all bots except LinkedIn, so we don't use it. We read the official **sitemap** (`/en/jobs/sitemap.xml`), keep student-type slugs (working student, intern, Praktikum, ...), and read the schema.org `JobPosting` JSON-LD on each new job's page. | At most every 6 h; ≤ 40 new pages per run, 2 s apart. Never uses the `?q=`/`?search=` URLs that robots.txt disallows. |
 | **TUM HiWi** | The old MyTUM "Schwarzes Brett" is **shut down**. TUM's new portal **jobs.tum.de** has an official RSS feed per category: `https://jobs.tum.de/stellen/feed.xml?category=student&lang=de`. Each new item's page gives location (Standort), hours, start date and deadline. Campus Heilbronn has no separate board; its HiWi jobs appear in this feed with location "Heilbronn". | At most every 3 h; only new items' pages, 2 s apart. |
 | **LinkedIn / Indeed** | Not scraped (their terms forbid it). Alert e-mails are read from a Gmail label via IMAP (read-only). Title, company, location and a clean link (`linkedin.com/jobs/view/<id>/`, `de.indeed.com/viewjob?jk=<id>`) are taken from each job card. | — |
+| **Lidl, Kaufland** (jobs.lidl.de, jobs.kaufland.de) | Official sitemaps; the town is part of every job link (`...-neckarsulm-773344`), so only student-type jobs (Werkstudent, Praktikum, Studentenjob, Aushilfe, Minijob) in reachable towns are opened. Each page has `JobPosting` JSON-LD. Schülerpraktikum, Ausbildung and theses are skipped. | robots.txt checked (only `/cps/` is disallowed); ≤ 30 new pages per run, 2 s apart, at most every 4 h. |
+| **Schwarz Group** (jobs.schwarz: Schwarz Digits, Schwarz IT, Corporate Solutions) | Sitemap `/sitemap/jobs.xml` + JSON-LD. Pages give only the postcode (74172), so the town is set to Neckarsulm. | As above, every 6 h. |
+| **Rheinmetall** (incl. KS Kolbenschmidt, Neckarsulm) | The site's sitemap (~5 MB, 1,400 jobs) + JSON-LD. Links have no town, so all student-type jobs are opened once; matching drops far-away ones. | robots.txt blocks only other languages' job pages (we use `/de/job/`); every 12 h. |
+| **Workday sites** (Valeo, Bietigheim-Bissingen) | The JSON search the career page itself calls: `POST https://<tenant>.wd3.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs`, one search per term; details via `GET .../job/<path>`. Only jobs whose location is a reachable town are opened. | robots.txt allows it (only `/refreshFacet/` is blocked); every 6 h. |
+| **SuccessFactors sites** (e.g. jobs.zf.com) | Sitemap with `/job/<Town>-<Title>/<id>/` links + JSON-LD. ZF is configured but disabled: no ZF jobs in reachable towns. | Same rules. |
+| Not used | **Bechtle** (Neckarsulm): its robots.txt disallows `/career*`. **SmartRecruiters** (Bosch, SAP's backend): robots.txt blocks all bots. | — |
 
 Each collector has timeouts, retries with exponential backoff (429/5xx), and one log line per run.
 A failing source is logged (and shown as a warning on the Actions run) but never stops the others.
+The company-site collectors check robots.txt (with `*` and `$` wildcards, RFC 9309) before every request.
 
 ### Never twice
 
 * Every job gets a stable `id` (hash of source + source id). Known ids are skipped.
-* The same job from two sources (same title + company after normalisation, e.g. "(m/w/d)" and
-  "GmbH" removed) is stored as `duplicate_of` the first one and never sent.
-* A job is marked `notified_at` only after `notify.send()` reports it delivered. A failed send is retried
-  on the next run, and a job that was sent is never selected again.
-* The workflow uses a `concurrency` group, so two runs can't overlap.
+* The same job from two sources is stored as `duplicate_of` the first one: same title + company after
+  normalisation ("(m/w/d)", "GmbH" removed), and also when one source cut the title off
+  ("... Qualität und Nachhalti") or writes the company longer ("Lidl Dienstleistung GmbH & Co. KG" = "Lidl").
+  Copies are scored too, and if a copy fits better (e.g. a chain's ad in Heilbronn after the same ad in
+  Hamburg) it replaces the first one before anything is sent. Only one job per group is ever sent.
+* Before sending, each job is **claimed** in the database (one conditional update, so a local run and
+  GitHub Actions can never both get it). After sending: delivered → `notified_at`; definitely not
+  delivered (Telegram said no) → released and retried next run; **unknown** (timeout, crash) → stays
+  claimed and is never sent again. Monitoring then sends you those jobs' links once, so nothing is lost.
+* The workflow uses a `concurrency` group, so two scheduled runs can't overlap.
+
+### Monitoring (`monitoring/`)
+
+After every run, via the same Telegram bot:
+
+* ⚠️ a source failed **3 runs in a row** (with the last error), and ✅ when it works again;
+* ⚠️ a source that normally lists jobs returned **0** (the site probably changed);
+* ⚠️ alerts whose delivery is unknown, with their links;
+* 🩺 a **"still alive" summary** after the first run and then every 7 days: new jobs per source, runs,
+  errors, alerts sent.
+
+If a whole run fails (database down, wrong secret), the workflow sends one Telegram message, and GitHub
+e-mails you about the failed run. A run in which not a single alert got through counts as failed, so a
+wrong bot token is noticed too.
 
 ## Adding a new source (e.g. a company career page)
+
+**Workday, SuccessFactors or any site with a job sitemap: no code.** Add an entry to
+`config/sources.yaml` (the file explains every option), e.g.
+
+```yaml
+workday:
+  - name: acme                     # becomes the job's source; letters/digits/_ only
+    company: ACME
+    url: https://acme.wd3.myworkdayjobs.com/ACME_Careers   # the career site as it opens in the browser
+```
+
+Then run `python run.py --dry-run --force --only acme` and check the log. Check the site's robots.txt
+first; the collector refuses disallowed URLs anyway.
+
+**Anything else:**
 
 1. Create `collectors/<name>.py` with a subclass of `collectors.base.Collector`:
    ```python
@@ -207,3 +252,5 @@ A failing source is logged (and shown as a warning on the Actions run) but never
 | A source shows `error` in the summary | Open the log line. Sites change; the other sources keep working. |
 | No Telegram message | Check the run summary: "notified: 0" means nothing scored above the threshold (`matching.threshold` in `config/profile.yaml`). |
 | Scheduled runs stopped | In **public** repos GitHub pauses schedules after 60 days without activity; re-enable them under Actions. |
+| "⚠️ Source X returned 0 jobs" | The site changed its sitemap or URLs. Run `python run.py --dry-run --force --only X -v` locally and look at the log; set `enabled: false` in `config/sources.yaml` until fixed. |
+| "alert(s) may not have arrived" | A run was interrupted while sending. The message lists the jobs; nothing else to do. |

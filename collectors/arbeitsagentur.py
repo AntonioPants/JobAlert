@@ -17,6 +17,8 @@ import base64
 from collections.abc import Iterable
 from typing import Any
 
+import requests
+
 from collectors.base import Collector
 from collectors.text import guess_employment_type, guess_language, mentions_remote, parse_date
 from core.config import Place
@@ -79,17 +81,29 @@ class ArbeitsagenturCollector(Collector):
         if queries and failures == len(queries):
             raise RuntimeError(f"all {failures} Arbeitsagentur searches failed")
 
+        # A new job is returned (and so stored and scored) only once its details are known:
+        # the description says whether a car, French or 40 hours are required. If the
+        # per-run cap is reached or the detail request fails for a temporary reason,
+        # the job is left out and comes back on the next run.
         jobs: list[Job] = []
-        details_fetched = 0
+        details_fetched = postponed = 0
         for refnr, (item, remote_query) in items.items():
-            detail: dict[str, Any] | None = None
-            if not self.is_known(make_job_id(self.name, refnr)) and details_fetched < self.max_details:
-                detail = self._detail(refnr)
-                details_fetched += 1
-            jobs.append(self._to_job(item, detail, remote_query))
+            if self.is_known(make_job_id(self.name, refnr)):
+                jobs.append(self._to_job(item, None, remote_query))  # stored already; counted only
+                continue
+            if details_fetched >= self.max_details:
+                postponed += 1
+                continue
+            details_fetched += 1
+            status, detail = self._detail(refnr)
+            if status == "error":
+                postponed += 1
+                continue
+            jobs.append(self._to_job(item, detail, remote_query))  # "missing": search data is all there is
+        self._listed = len(items)
         self.log.info(
-            "%d queries (%d failed), %d unique jobs, %d detail pages fetched",
-            len(queries), failures, len(jobs), details_fetched,
+            "%d queries (%d failed), %d unique jobs, %d detail pages fetched, %d postponed to next run",
+            len(queries), failures, len(items), details_fetched, postponed,
         )
         return jobs
 
@@ -119,13 +133,19 @@ class ArbeitsagenturCollector(Collector):
             if len(results) < self.page_size or page * self.page_size >= total:
                 break
 
-    def _detail(self, refnr: str) -> dict[str, Any] | None:
+    def _detail(self, refnr: str) -> tuple[str, dict[str, Any] | None]:
+        """("ok", data), ("missing", None) if the job has no detail page, or ("error", None)."""
         code = base64.b64encode(refnr.encode("utf-8")).decode("ascii")
         try:
-            return self.get(DETAIL_URL.format(code=code)).json()
+            return "ok", self.get(DETAIL_URL.format(code=code)).json()
+        except requests.HTTPError as exc:
+            if exc.response is not None and exc.response.status_code in (404, 410):
+                self.log.info("no details for %s (HTTP %s); using search data", refnr, exc.response.status_code)
+                return "missing", None
+            self.log.warning("details for %s failed (%s); retrying next run", refnr, exc)
         except Exception as exc:
-            self.log.warning("details for %s failed (%s); keeping search data only", refnr, exc)
-            return None
+            self.log.warning("details for %s failed (%s); retrying next run", refnr, exc)
+        return "error", None
 
     def _to_job(self, item: dict[str, Any], detail: dict[str, Any] | None, remote_query: bool) -> Job:
         data = {**item, **(detail or {})}

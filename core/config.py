@@ -126,3 +126,28 @@ def max_per_run(profile: dict[str, Any]) -> int:
 
 def lookback_days(profile: dict[str, Any]) -> int:
     return int(_section(profile, "notify").get("lookback_days", DEFAULT_LOOKBACK_DAYS))
+
+
+def reachable_places(profile: dict[str, Any]) -> list[str]:
+    """Towns the user can reach without a car: locations.home + locations.reachable + search places."""
+    section = _section(profile, "locations")
+    names: list[str] = []
+    for key in ("home", "reachable"):
+        names += [str(n).strip() for n in (section.get(key) or []) if str(n).strip()]
+    names += [p.name for p in places(profile)]
+    return list(dict.fromkeys(names))
+
+
+DEFAULT_SOURCES_PATH = Path(__file__).resolve().parent.parent / "config" / "sources.yaml"
+
+
+def load_sources(path: str | os.PathLike | None = None) -> dict[str, Any]:
+    """Company career sites from config/sources.yaml (``{}`` if the file is missing)."""
+    path = Path(path or os.environ.get("SOURCES_PATH") or DEFAULT_SOURCES_PATH)
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must contain a YAML mapping at the top level")
+    return data
